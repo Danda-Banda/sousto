@@ -1,0 +1,890 @@
+<!DOCTYPE html>
+<html lang="cs" data-theme="light"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sousto</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#f4f4f6"><meta name="color-scheme" content="dark light"><link rel="apple-touch-icon" href="/icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes">
+<script>(function(){var t=localStorage.getItem("theme")||"auto",d=t==="dark"||(t==="auto"&&matchMedia("(prefers-color-scheme:dark)").matches);document.documentElement.dataset.theme=d?"dark":"light";if(localStorage.getItem("anim")==="0")document.documentElement.classList.add("no-anim")})()</script>
+<script src="/zxing.min.js"></script>
+<style>
+:root{color-scheme:light;--yolk:#E5A500;--bg:#f4f4f6;--surface:#fff;--surface-2:#f4f4f6;--text:#111113;--text-2:#686870;--line:#ececef;--track:#e8e8ec;--ink:#111113;--ink-t:#fff;
+--protein:#ef5b52;--carb:#e8a04a;--fat:#4a90e2;--ok:#34c76a;--protein-t:#bf3a46;--carb-t:#9a5a08;--fat-t:#2a65bd;--ok-t:#1b8040;
+--danger:var(--protein);--danger-t:var(--protein-t);--focus:var(--fat-t);--white:#fff;--glass:rgba(255,255,255,.38);--beam:130 205 255;--bg-glow:var(--bg);
+--sh-0:0 1px 4px rgba(0,0,0,.18);--sh-1:0 1px 2px rgba(0,0,0,.04),0 10px 30px rgba(0,0,0,.06);--sh-2:0 10px 34px rgba(0,0,0,.14);--sh-up:0 -10px 40px rgba(0,0,0,.28);--ring:inset 0 0 0 1.5px var(--line);
+--fs-12:.75rem;--fs-13:.8125rem;--fs-15:.9375rem;--fs-16:1rem;--fs-20:1.25rem;--fs-28:1.75rem;--fs-40:2.5rem;--fs-64:4rem;
+--s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;
+--r-xs:10px;--r-s:16px;--r-m:24px;--r-l:28px;--r-xl:32px;--r-pill:999px;
+--dur-press:.12s;--dur-fast:.18s;--dur-base:.24s;--dur-enter:.45s;--dur-fill:.9s;--dur-loop:2.4s;--dur-spin:1s;
+--ease-out:cubic-bezier(.22,1,.36,1);--ease-sheet:cubic-bezier(.32,.72,0,1);--ease-loop:ease-in-out}
+:root[data-theme=dark]{color-scheme:dark;--yolk:#FFC21F;--bg:#141318;--surface:#1d1c24;--surface-2:#141318;--text:#f5f5f8;--text-2:#a09fac;--line:rgba(255,255,255,.07);--track:#2b2a35;--ink:#fff;--ink-t:#141318;
+--protein:#e5636a;--carb:#e0a066;--fat:#5b92e0;--ok:#34c76a;--protein-t:#e5636a;--carb-t:#e0a066;--fat-t:#5b92e0;--ok-t:#34c76a;--bg-glow:#2b2535;
+--sh-1:0 10px 30px rgba(0,0,0,.3);--sh-2:0 10px 34px rgba(0,0,0,.55)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font-size:var(--fs-16);line-height:1.4;font-family:ui-rounded,"SF Pro Rounded",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+:root[data-theme=dark] body{background:radial-gradient(130% 70% at 85% -5%,var(--bg-glow) 0%,var(--bg) 60%) fixed}
+#pager{position:fixed;inset:0;overflow:hidden}
+#track{position:relative;height:100%}
+.page{position:absolute;inset:0;opacity:0;visibility:hidden;transform:translateY(12px);transition:opacity var(--dur-base),transform var(--dur-enter) var(--ease-out),visibility 0s var(--dur-base);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding:18px max(16px,calc((100% - 520px)/2)) 170px;-webkit-overflow-scrolling:touch}
+@media(hover:hover) and (pointer:fine){.page{scrollbar-gutter:stable both-edges}}
+.page.active{opacity:1;visibility:visible;transform:none;transition-delay:0s}
+h1{font-size:var(--fs-28);margin:4px 2px 16px;font-weight:800;letter-spacing:-.02em}h2{font-size:var(--fs-16);margin:24px 4px 12px;font-weight:700}h3{font-size:var(--fs-15);margin:20px 4px 8px;font-weight:700}
+h1,h2,h3{text-wrap:balance}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-l);padding:18px;margin-bottom:12px;box-shadow:var(--sh-1)}
+.muted{color:var(--text-2);font-size:var(--fs-13)}.hidden{display:none!important}
+.vh{position:fixed;left:-999px;top:0;width:1px;height:1px;opacity:0}
+button{font:inherit;border:0;cursor:pointer;color:inherit;background:none;transition:transform var(--dur-fast) var(--ease-out),background var(--dur-fast),opacity var(--dur-fast),color var(--dur-fast)}
+button:active{transform:scale(.97)}
+.btn{background:var(--ink);color:var(--ink-t);border-radius:var(--r-pill);padding:16px 22px;font-weight:700;width:100%;display:flex;align-items:center;justify-content:center;gap:8px}
+.btn.ghost{background:var(--surface);color:var(--text);box-shadow:var(--ring)}.btn:disabled{opacity:.4}.btn.sm{width:auto;padding:12px 18px;min-height:44px;font-size:var(--fs-15)}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,a:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--focus);outline-offset:2px}.sw input:focus-visible+i{outline:2px solid var(--focus);outline-offset:2px}
+input,textarea{font:inherit;width:100%;padding:13px 15px;border:0;border-radius:var(--r-s);background:var(--bg);color:var(--text)}
+textarea{background:var(--surface);resize:none}
+label{display:block;font-size:var(--fs-13);color:var(--text-2);margin:10px 4px 5px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;font-weight:700;gap:6px 10px}
+/* domů */
+.top{display:flex;align-items:center;justify-content:space-between;margin:0 2px 6px}
+.brand{display:flex;align-items:center;gap:8px;font-size:var(--fs-28);font-weight:800;letter-spacing:-.03em}
+.logo{height:28px;width:auto;display:block;overflow:visible}
+.streak{display:flex;align-items:center;gap:5px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-pill);padding:7px 13px;font-weight:700;animation:pop2 var(--dur-enter) var(--dur-base) both}.streak:empty{display:none}
+.flame{animation:flick var(--dur-loop) var(--ease-loop) infinite;transform-origin:50% 90%}
+.days{display:flex;flex-wrap:wrap;align-items:center;gap:4px 22px;margin:0 4px 10px}
+.dtab{font-size:var(--fs-20);font-weight:500;color:var(--text-2);position:relative;padding-bottom:12px;min-height:44px}.dtab.on{color:var(--text);font-weight:700}
+.dtab::after{content:"";position:absolute;left:50%;bottom:0;width:6px;height:6px;margin-left:-3px;border-radius:50%;background:var(--text);transform:scale(0);transition:transform var(--dur-enter) var(--ease-out)}.dtab.on::after{transform:scale(1)}
+.dcal{margin:0 0 0 auto;width:44px;height:44px;border-radius:50%;background:var(--surface);border:1px solid var(--line);display:flex;align-items:center;justify-content:center}
+.hero{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;padding:20px 20px;position:relative;cursor:pointer}
+.big{font-size:clamp(2.75rem,14.5vw,4rem);font-weight:700;letter-spacing:-.04em;line-height:1;font-variant-numeric:tabular-nums}
+.lbl{margin-top:8px}.sub{color:var(--text-2);font-size:var(--fs-13);margin-top:4px}
+.hero.over .big{color:var(--danger-t)}.hero .ringbox{flex:none;width:min(112px,30vw)}.hero .rsvg{width:100%;height:auto;display:block}.hero .ri{width:50%!important;height:50%!important}.ob{position:absolute;top:14px;right:16px}
+.badge{display:inline-flex;align-items:center;gap:5px;border-radius:var(--r-pill);padding:5px 11px;font-size:var(--fs-13);font-weight:700}
+.badge.bad{background:color-mix(in srgb,var(--danger) 18%,transparent);color:var(--danger-t)}
+.ringbox{position:relative;display:flex;align-items:center;justify-content:center}
+.ri{position:absolute;display:flex;align-items:center;justify-content:center;border-radius:50%}
+.a1,.a2{fill:none;transition:stroke-dasharray var(--dur-fill) var(--ease-out)}
+.macros{padding:0;overflow:hidden;container-type:inline-size}.mcs{display:grid;grid-template-columns:1fr}@container (min-width:11em){.mcs{grid-template-columns:repeat(2,minmax(0,1fr))}}@container (min-width:16.5em){.mcs{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.mc{padding:14px 12px 12px;cursor:pointer;min-width:0;overflow:hidden;box-shadow:-1px -1px 0 0 var(--line)}.mv{font-size:var(--fs-20);font-weight:700;font-variant-numeric:tabular-nums}.ml{font-size:var(--fs-13);font-weight:700;margin:2px 0 8px}.ms{color:var(--text-2);font-size:var(--fs-13);font-weight:500;margin-top:1px}
+.mc.over .mv{color:var(--danger-t)}.ms.bad{color:var(--danger-t);font-weight:700}
+.mc .ringbox{width:100%;max-width:60px;margin:0 auto}.mc .rsvg{width:100%;height:auto;display:block}.mc .ri{width:50%!important;height:50%!important}
+.allnut{width:100%;display:flex;align-items:center;justify-content:space-between;padding:10px 18px;min-height:44px;font-weight:700;text-align:left;cursor:pointer;border-top:1px solid var(--line)}
+.nr{margin:0 0 14px}.nr.sub{margin-left:14px;padding-left:12px;border-left:2px solid var(--line)}
+.nbar{height:8px;background:var(--track);border-radius:var(--r-xs);overflow:hidden;margin-top:7px}.nbar i{display:block;height:100%;width:0;border-radius:var(--r-xs);transition:width var(--dur-fill) var(--ease-out)}
+.nsub{font-size:var(--fs-12);color:var(--text-2);margin-top:4px;font-weight:600}.nsub.bad{color:var(--danger-t)}
+.water{display:flex;align-items:center;gap:12px;padding:10px 14px}
+#v-home h2{margin-top:16px;margin-bottom:10px}
+.wi{width:44px;height:44px;border-radius:50%;background:color-mix(in srgb,var(--fat) 16%,var(--surface));display:flex;align-items:center;justify-content:center;flex:none}
+.wmid{flex:1;min-width:0}.wtop{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 6px}.wtop .muted{font-size:var(--fs-13);white-space:nowrap}.wtop b{font-size:var(--fs-20);font-variant-numeric:tabular-nums}
+.wbar{height:8px;border-radius:var(--r-xs);background:var(--track);margin-top:8px;overflow:hidden}
+.wbar i{display:block;height:100%;width:0;border-radius:var(--r-xs);background:var(--fat);transition:width var(--dur-fill) var(--ease-out),background var(--dur-enter)}.wbar i.full{background:var(--ok)}
+.wbtn{height:44px;padding:0 14px;border-radius:var(--r-pill);background:var(--ink);color:var(--ink-t);font-weight:700;font-size:var(--fs-13);flex:none}.wbtn.ghost{background:var(--bg);color:var(--text);padding:0;width:44px;font-size:var(--fs-20)}
+#meals.card{padding:0;overflow:hidden}.meal{display:flex;gap:12px;align-items:center;padding:12px 16px;cursor:pointer;border-top:1px solid var(--line)}.meal:first-child{border-top:0}.meal.new{animation:up var(--dur-enter) var(--ease-out) both;animation-delay:calc(var(--i,0)*70ms)}
+.meal.flash{animation:flash var(--dur-fill) var(--ease-out)}
+.meal img,.meal .ph{width:56px;height:56px;border-radius:var(--r-s);object-fit:cover;background:var(--bg);flex:none}
+.meal .info{flex:1;min-width:0}.meal .nm{display:block}.meal .rt{text-align:right;flex:none}.meal .kc{display:block;margin:0;font-variant-numeric:tabular-nums}.meal .tm{font-size:var(--fs-13);color:var(--text-2);margin-top:2px}.meal .mm{margin-top:6px}.r1{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.nm{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip{background:var(--bg);border-radius:var(--r-pill);padding:5px 12px;font-size:var(--fs-13);color:var(--text-2);white-space:nowrap;font-weight:600}button.chip{color:var(--text)}
+.kc{display:flex;align-items:center;gap:6px;font-weight:700;margin:7px 0 6px}.mm{display:flex;gap:12px;font-size:var(--fs-13);font-weight:700}.mm span{display:flex;align-items:center;gap:3px;white-space:nowrap}.mm{flex-wrap:wrap;gap:2px 12px}
+/* přidat */
+.bigtile{width:100%;min-height:230px;border-radius:var(--r-xl);background:var(--ink);color:var(--ink-t);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;margin-bottom:14px;text-align:center;padding:20px}
+.bigtile b{font-size:var(--fs-20)}.bigtile .s{opacity:.7;font-size:var(--fs-13)}
+.bi{position:relative;width:76px;height:76px;border-radius:50%;background:color-mix(in srgb,var(--ink-t) 14%,transparent);display:flex;align-items:center;justify-content:center}
+.bi::after{content:"";position:absolute;inset:0;border-radius:50%;border:2px solid var(--ink-t);opacity:.5;animation:pulse var(--dur-loop) var(--ease-out) infinite}
+.menu{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-m);padding:16px 10px;display:flex;flex-direction:column;align-items:center;gap:8px;font-weight:600;font-size:var(--fs-13);text-align:center;box-shadow:var(--sh-1)}
+.tile.wide{grid-column:span 2;flex-direction:row;justify-content:center}
+/* navigace */
+#nav{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));max-width:480px;margin:0 auto;padding:8px 18px;display:flex;align-items:center;justify-content:space-between;background:var(--surface);border-radius:var(--r-pill);box-shadow:var(--sh-2);z-index:3}
+.tab{width:96px;display:flex;flex-direction:column;align-items:center;gap:2px;padding:7px 4px;color:var(--text-2);font-size:var(--fs-12);font-weight:600;border-radius:var(--r-pill)}.tab.on{color:var(--text)}
+.tab svg{transition:transform var(--dur-enter) var(--ease-out)}.tab.on svg{transform:translateY(-2px) scale(1.12)}
+.fab{width:66px;height:66px;margin-top:-30px;border-radius:50%;background:var(--ink);color:var(--ink-t);display:flex;align-items:center;justify-content:center;box-shadow:var(--sh-2);flex:none}.fab.on{transform:scale(1.1)}.fab:active{transform:scale(.9)}
+/* profil */
+.pf{display:flex;flex-direction:column;align-items:center;text-align:center;padding:26px 18px}
+.av{width:88px;height:88px;border-radius:50%;background:var(--ink);color:var(--ink-t);font-size:var(--fs-40);font-weight:800;display:flex;align-items:center;justify-content:center}
+#whoami{font-size:var(--fs-28);font-weight:800;letter-spacing:-.02em;margin-top:12px}
+.set .r{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;padding:12px 0;border-bottom:1px solid var(--line);font-weight:600}.set .r:last-child{border:0}
+.set input.num2{width:96px;text-align:right}
+.seg{display:flex;flex-wrap:wrap;max-width:100%;background:var(--bg);border-radius:var(--r-m);padding:3px}.seg button{padding:7px 12px;border-radius:var(--r-pill);font-size:var(--fs-13);font-weight:600;color:var(--text-2)}.seg button.on{background:var(--surface);color:var(--text);box-shadow:var(--sh-0)}
+.sw{position:relative;width:50px;height:30px;flex:none;display:block;margin:0}.sw input{opacity:0;position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0}.sw i{position:absolute;inset:0;background:var(--track);border-radius:var(--r-pill);transition:background var(--dur-base)}
+.sw i::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:var(--white);transition:transform var(--dur-enter) var(--ease-out)}.sw input:checked+i{background:var(--ok)}.sw input:checked+i::after{transform:translateX(20px)}
+.goals{display:grid;grid-template-columns:1fr;gap:4px 10px;margin-top:2px}@container (min-width:15em){.goals{grid-template-columns:1fr 1fr}}#goalGrid{container-type:inline-size}.goals label{margin:8px 4px 4px;line-height:1.25;min-width:0;overflow-wrap:anywhere}.gh{font-size:var(--fs-13);color:var(--text-2);font-weight:700;margin:16px 4px 2px}.fld{position:relative}.fld input{padding-right:56px}.fld .unit{position:absolute;right:14px;top:50%;transform:translateY(-50%);color:var(--text-2);font-size:var(--fs-13);pointer-events:none}.rec{font-size:var(--fs-12);color:var(--text-2);margin:3px 4px 0}
+.pv{display:flex;align-items:center;gap:6px;padding:12px 0;border-bottom:1px solid var(--line)}.pv:last-child{border:0}.pv .nm{flex:1;white-space:normal}
+.chipb{padding:7px 11px;border-radius:var(--r-pill);background:var(--bg);font-size:var(--fs-13);font-weight:600}
+.chips{display:flex;gap:10px 8px;flex-wrap:wrap;margin:10px 0}.chips button{padding:8px 13px;border-radius:var(--r-pill);background:var(--surface);font-size:var(--fs-13);font-weight:600;box-shadow:inset 0 0 0 1.5px var(--line)}.chips button.on{background:var(--ink);color:var(--ink-t)}
+/* okna (sheets) */
+#addMenu,#srch,#txt,#favs,#nut,#nall,#cal,#tp,#prov,#tf,#pw,#gp,#cr{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center;z-index:8}
+#dlg{position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;z-index:35;animation:fade var(--dur-fast)}
+.dlgc{background:var(--surface);border-radius:var(--r-l);padding:22px;width:calc(100% - 32px);max-width:360px;animation:pop2 var(--dur-enter) var(--ease-out)}
+.panel{background:var(--bg);width:100%;max-width:520px;border-radius:var(--r-xl) var(--r-xl) 0 0;padding:14px 16px 28px;box-shadow:0 60px 0 0 var(--bg);touch-action:pan-y;overscroll-behavior:contain;will-change:transform}
+.panel>.grab{position:relative;touch-action:none;cursor:grab}.panel>.grab::before{content:"";position:absolute;inset:-14px -80px -14px}
+.panel b.pt{display:block;font-size:var(--fs-20);margin:0 4px 12px}
+/* stavy: načítání, prázdno, chyba, offline, toast */
+@keyframes sk{0%,100%{opacity:.55}50%{opacity:1}}
+body.loading :is(#rem,.mc .mv,#wMl){color:transparent!important;background:var(--track);border-radius:var(--r-xs);animation:sk var(--dur-loop) var(--ease-loop) infinite;display:inline-block;min-width:3.2ch}
+body.loading #rem{min-width:2.4ch}
+body.loading :is(#remLbl .sub,.mc .ms,#wGoal){visibility:hidden}
+.skb{background:var(--track);border-radius:var(--r-xs);animation:sk var(--dur-loop) var(--ease-loop) infinite}
+.empty{text-align:center;padding:26px 18px}.empty b{display:block;font-size:var(--fs-20);margin-bottom:4px}.empty p{margin:0 0 14px;color:var(--text-2)}
+.eic{width:64px;height:64px;margin:0 auto 12px;border-radius:50%;background:color-mix(in srgb,var(--carb) 14%,var(--surface));display:flex;align-items:center;justify-content:center;color:var(--carb-t)}.eic.err{background:color-mix(in srgb,var(--danger) 14%,var(--surface));color:var(--danger-t)}
+#toast{display:flex;align-items:center;justify-content:center;gap:10px;text-align:left}#toast svg{flex:none}#toastA{color:inherit;font-weight:700;text-decoration:underline;padding:10px 6px;min-height:44px}
+#net{position:fixed;left:0;right:0;margin:0 auto;width:fit-content;bottom:calc(104px + env(safe-area-inset-bottom,0px));max-width:min(92vw,480px);background:var(--surface);color:var(--text);border:1px solid var(--line);box-shadow:var(--sh-2);padding:10px 16px;border-radius:var(--r-pill);font-size:var(--fs-13);font-weight:600;z-index:41;text-align:center}
+.card.err{border-color:color-mix(in srgb,var(--danger) 45%,var(--line));padding:14px}.card.err .mh b{font-weight:600}
+.why{font-size:var(--fs-13);color:var(--text-2);margin:-2px 4px 8px}
+.grab{width:40px;height:5px;border-radius:var(--r-xs);background:var(--line);margin:0 auto 14px}
+.sr{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:10px 16px;min-height:56px;cursor:pointer;border-top:1px solid var(--line)}.sr:first-child{border-top:0}.sr>:first-child{min-width:0;flex:1}.sr .nm{white-space:normal;overflow-wrap:anywhere}.sr>b,.sr .del{flex:none;white-space:nowrap}#qr:has(.sr),#fl:has(.sr),#crl:has(.sr){background:var(--surface);border:1px solid var(--line);border-radius:var(--r-l);overflow:hidden;margin-top:10px}.sr small{font-weight:400}.sr .del{color:var(--text-2);padding:8px}
+.cg{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}.cg .wd{font-size:var(--fs-12);color:var(--text-2);padding:6px 0}
+.cd{height:44px;min-width:0;border-radius:50%;font-weight:600}.cd.sel{background:var(--ink);color:var(--ink-t)}.cd.td{box-shadow:inset 0 0 0 1.5px var(--text-2)}
+.star{font-size:var(--fs-28);color:var(--text-2);width:44px;height:44px;flex:none;display:flex;align-items:center;justify-content:center}.star.on{color:var(--carb);animation:pop2 var(--dur-enter)}.star.on svg{fill:currentColor}
+.tpc{display:flex;gap:12px;margin:12px 0}.tpl{flex:1;height:220px;overflow-y:auto;background:var(--surface);border-radius:var(--r-m);padding:8px;scroll-snap-type:y proximity}
+.ti{display:block;width:100%;height:44px;border-radius:var(--r-s);font-weight:600;font-size:var(--fs-16);scroll-snap-align:center}.ti.sel{background:var(--ink);color:var(--ink-t)}
+#nut .panel,#nall .panel,#prov .panel,#tf .panel,#pw .panel,#gp .panel,#cr .panel{max-height:90vh;max-height:90dvh;overflow:auto}
+.tfrow{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}
+.tfkey{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-s);padding:14px;margin:8px 0;font:600 var(--fs-16)/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.06em;overflow-wrap:anywhere;user-select:all}
+.tfcodes{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));gap:8px;margin:10px 0}.tfcodes span{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-xs);padding:10px;text-align:center;font:600 var(--fs-15) ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;user-select:all}
+.nbig{display:flex;align-items:baseline;gap:8px;margin:14px 0 10px}.nbig b{font-size:var(--fs-40);letter-spacing:-.03em;font-variant-numeric:tabular-nums}.nrest{margin-top:10px;font-weight:600}
+.nt{margin-bottom:12px}.wk{display:flex;gap:8px;align-items:flex-end;height:104px}.wk div{flex:1;text-align:center;font-size:var(--fs-12);color:var(--text-2);display:flex;flex-direction:column;justify-content:flex-end;gap:5px}
+.wk i{display:block;border-radius:var(--r-xs);min-height:3px;animation:grow var(--dur-fill) var(--ease-out) both;transform-origin:bottom}
+/* dotazník a přihlášení */
+#survey,#auth{position:fixed;inset:0;z-index:25;background:var(--bg);display:flex;justify-content:center;padding:16px;overflow:auto}
+#auth{z-index:30;align-items:center}#survey>.card{margin:auto;width:100%;max-width:440px}
+.opts{display:grid;gap:8px}.opt{display:flex;flex-direction:column;align-items:flex-start;text-align:left;padding:12px 14px;border-radius:var(--r-s);background:var(--bg);box-shadow:inset 0 0 0 1.5px transparent;font-weight:700}.opt small{color:var(--text-2);font-weight:500;font-size:var(--fs-13)}
+.opt.on{background:var(--surface);box-shadow:inset 0 0 0 2px var(--ink)}
+.vout{background:var(--bg);border-radius:var(--r-s);padding:14px;margin:14px 0}.vout .grid2>div{padding:4px 0}.vout b{font-size:var(--fs-16)}
+.shake{animation:shake var(--dur-enter)}@keyframes shake{20%,60%{transform:translateX(-6px)}40%,80%{transform:translateX(6px)}}
+#toast{position:fixed;top:calc(14px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);background:var(--ink);color:var(--ink-t);padding:12px 18px;border-radius:var(--r-m);font-size:var(--fs-15);z-index:40;max-width:90%;text-align:center;animation:popx var(--dur-enter) var(--ease-out)}
+/* detail jídla */
+#detail{position:fixed;inset:0;z-index:6;overflow:hidden;background:rgba(0,0,0,0);transition:background var(--dur-base) var(--ease-out)}
+#detail.open{background:rgba(0,0,0,.35)}#detail.drag,.drag #dPhoto,.drag #dBar{transition:none!important}
+#dBg{position:absolute;inset:-40px;background:center/cover no-repeat;filter:blur(38px) brightness(.55) saturate(1.2);opacity:0;transition:opacity var(--dur-enter)}#detail.open #dBg{opacity:1}
+#dCol{position:relative;height:100%;max-width:520px;margin:0 auto;overflow:hidden}
+#dPhoto{position:absolute;left:0;right:0;top:0;height:50%;background:var(--track);overflow:hidden;opacity:0;transform:scale(1.06);transition:opacity var(--dur-enter),transform var(--dur-enter) var(--ease-out)}
+#detail.open #dPhoto{opacity:1;transform:none}
+#dPimg{position:absolute;inset:0;background:center/cover no-repeat;transition:filter var(--dur-enter)}#dPhoto.scan #dPimg{filter:brightness(.78) saturate(1.15)}
+#dPhoto.nophoto #dPimg{background:linear-gradient(135deg,color-mix(in srgb,var(--carb) 45%,var(--bg)),color-mix(in srgb,var(--protein) 35%,var(--bg)))}
+#dPhoto.nophoto::before{content:"";position:absolute;left:50%;top:36%;width:72px;height:72px;transform:translate(-50%,-50%);background:var(--white);opacity:.6;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2'/%3E%3Cpath d='M7 2v20'/%3E%3Cpath d='M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2'/%3E%3Cpath d='M7 2v20'/%3E%3Cpath d='M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7'/%3E%3C/svg%3E") center/contain no-repeat}
+.dtop{position:absolute;left:0;right:0;top:0;display:flex;justify-content:space-between;align-items:flex-start;padding:calc(14px + env(safe-area-inset-top,0px)) 16px 34px;color:var(--white);font-weight:700;z-index:2;background:linear-gradient(180deg,rgba(0,0,0,.4),transparent)}
+#dPhoto.scan::after{content:"";position:absolute;left:0;right:0;top:-46%;height:46%;background:linear-gradient(180deg,rgb(var(--beam) / 0) 0%,rgb(var(--beam) / .16) 55%,rgba(190,235,255,.5) 92%,rgba(255,255,255,.95) 100%);border-bottom:2px solid var(--white);box-shadow:0 10px 36px 6px rgb(var(--beam) / .55);animation:scan2 var(--dur-loop) var(--ease-loop) infinite;pointer-events:none;z-index:1}
+#dPhoto.scan::before{content:"";position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.6) 1.2px,transparent 1.7px);background-size:20px 20px;opacity:0;animation:gridp var(--dur-loop) var(--ease-loop) infinite;pointer-events:none;z-index:1;-webkit-mask-image:linear-gradient(180deg,transparent,black 40%,black 60%,transparent);mask-image:linear-gradient(180deg,transparent,black 40%,black 60%,transparent)}
+.rb{width:44px;height:44px;border-radius:50%;background:var(--glass);display:flex;align-items:center;justify-content:center;color:var(--white);backdrop-filter:blur(8px);z-index:1}
+#dBody{position:absolute;left:0;right:0;top:var(--ey,64px);height:calc(100% - var(--ey,64px));background:var(--bg);border-radius:var(--r-xl) var(--r-xl) 0 0;box-shadow:var(--sh-up);transform:translateY(100%);will-change:transform;display:flex;flex-direction:column;z-index:2}
+#dGrab{position:relative;flex:none;padding:10px 0 6px;cursor:grab;touch-action:none}#dGrab:active{cursor:grabbing}#dGrab::before{content:"";position:absolute;inset:-12px 0 -11px}#dGrab .grab{margin:0 auto;width:44px;background:var(--text-2);opacity:.45}
+#dScroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:12px 16px 140px;-webkit-overflow-scrolling:touch;touch-action:pan-y}
+#dBody.peek #dScroll{overflow:hidden;touch-action:none}
+.namerow{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin:12px 0}#dName{font-size:var(--fs-20);font-weight:800;background:none;padding:0;letter-spacing:-.02em;min-width:0;flex:1 1 100%;text-overflow:ellipsis}
+.step{display:flex;align-items:center;gap:12px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-pill);padding:4px;font-weight:700}.step button{width:34px;height:34px;border-radius:50%;background:var(--bg);font-size:var(--fs-20)}
+.cal{display:flex;align-items:center;gap:14px}.ico{width:56px;height:56px;border-radius:var(--r-s);background:var(--bg);display:flex;align-items:center;justify-content:center}.num{font-size:var(--fs-40);font-weight:800;line-height:1.1}
+.nutri{padding:0;overflow:hidden;container-type:inline-size}.nutri>.cal{padding:18px}.cols{display:grid;grid-template-columns:1fr;border-top:1px solid var(--line)}@container (min-width:11em){.cols{grid-template-columns:repeat(2,minmax(0,1fr))}}@container (min-width:16.5em){.cols{grid-template-columns:repeat(3,minmax(0,1fr))}.cols4{grid-template-columns:repeat(4,minmax(0,1fr))}}.cols .col{padding:12px;min-width:0;box-shadow:-1px -1px 0 0 var(--line)}.cols .col b{display:block;font-size:var(--fs-20);margin-top:4px}.nutri>.hs{padding:16px 18px;border-top:1px solid var(--line)}.meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap}#dTime{background:none;padding:4px 0;color:var(--text-2);font-weight:600}
+.cols4 .col{text-align:center;padding:10px 6px}.cols4 .col b{font-size:var(--fs-15);margin-top:2px}.cols4 .muted{font-size:var(--fs-12)}
+.it>div{min-width:0}
+.sr .qa{flex:none;width:36px;height:36px;border-radius:50%;background:var(--bg);border:1px solid var(--line);display:grid;place-items:center;color:var(--text);position:relative}.sr .qa::after{content:"";position:absolute;inset:-4px}.sr .qa.ok{color:var(--ok-t)}.sr .qa:disabled{opacity:.7}
+.rat{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 2px 12px;font-weight:700}#raSeg{margin:2px 0 12px}#raTop:empty{display:none}
+#txRc .step{margin:6px 0 4px}#txRc label{display:block;margin:10px 4px 4px}
+.more{padding:14px}.more.warn{border-color:color-mix(in srgb,var(--carb) 55%,var(--line))}.mh{display:flex;gap:10px;align-items:flex-start;margin-bottom:10px;font-size:var(--fs-15)}.mh span{flex:none;margin-top:1px}.mh b{font-weight:600}
+.xtr{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}.xtr:empty{display:none}.xt{position:relative;width:56px;height:56px}.xt img{width:56px;height:56px;border-radius:var(--r-s);object-fit:cover}.xt button{position:absolute;top:-8px;right:-8px;width:24px;height:24px;border-radius:50%;background:var(--ink);color:var(--ink-t);display:flex;align-items:center;justify-content:center}
+.more .btn{width:100%}
+.hs{display:flex;align-items:center;gap:14px}.bar{height:8px;background:var(--track);border-radius:var(--r-xs);overflow:hidden;margin-top:10px}.bar i{display:block;height:100%;width:0;border-radius:var(--r-xs);transition:width var(--dur-fill) var(--ease-out)}
+#dBar{position:absolute;left:0;right:0;bottom:0;display:flex;gap:10px;padding:26px 16px calc(14px + env(safe-area-inset-bottom,0px));background:linear-gradient(180deg,transparent,var(--bg) 34%);z-index:3;transform:translateY(120%);transition:transform var(--dur-enter) var(--ease-out) var(--dur-press)}#detail.open #dBar{transform:none}#dBar .btn{flex:1;white-space:nowrap;font-size:var(--fs-15);padding-left:12px;padding-right:12px}
+#rows.card{padding:4px 16px;overflow:hidden}#rows:empty{display:none}.it{display:grid;grid-template-columns:1fr 84px 48px 28px;gap:6px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}.it:first-child{border-top:0}
+.it input{background:none;padding:9px 8px;text-overflow:ellipsis;min-width:0}.it .k{text-align:right;font-weight:700}.it button{color:var(--text-2)}.srcb{font-size:var(--fs-12);color:var(--ok-t);font-weight:700;padding:0 8px 4px}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid var(--text-2);border-top-color:transparent;border-radius:50%;animation:s var(--dur-spin) linear infinite;vertical-align:-2px;margin-right:6px}
+/* animace */
+@keyframes up{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
+@keyframes sheet{from{transform:translateY(100%)}to{transform:none}}
+@keyframes slidein{from{opacity:0;transform:translateY(34px) scale(.98)}to{opacity:1;transform:none}}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+@keyframes popx{from{transform:translateX(-50%) scale(.94);opacity:0}to{transform:translateX(-50%);opacity:1}}
+@keyframes pop2{from{transform:scale(.94);opacity:0}to{transform:none;opacity:1}}
+@keyframes pulse{0%{transform:scale(1);opacity:.5}100%{transform:scale(1.5);opacity:0}}
+@keyframes scan2{0%{transform:translateY(0);opacity:0}12%{opacity:1}88%{opacity:1}100%{transform:translateY(325%);opacity:0}}
+@keyframes gridp{0%,100%{opacity:0}50%{opacity:.55}}
+@keyframes flick{0%,100%{transform:scale(1) rotate(0)}30%{transform:scale(1.08) rotate(-4deg)}60%{transform:scale(.96) rotate(3deg)}}
+@keyframes grow{from{transform:scaleY(0)}to{transform:none}}
+@keyframes flash{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--carb) 75%,transparent)}100%{box-shadow:0 0 0 20px transparent}}
+@keyframes s{to{transform:rotate(360deg)}}
+.page.in>*{animation:up var(--dur-enter) var(--ease-out) both}.page.in>*:nth-child(2){animation-delay:.05s}.page.in>*:nth-child(3){animation-delay:.1s}.page.in>*:nth-child(4){animation-delay:.15s}.page.in>*:nth-child(5){animation-delay:.2s}.page.in>*:nth-child(6){animation-delay:.25s}.page.in>*:nth-child(7){animation-delay:.3s}
+.no-anim *,.no-anim *::before,.no-anim *::after{animation:none!important;transition:none!important}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(prefers-contrast:more){:root[data-theme]{--line:rgba(128,128,128,.6);--text-2:var(--text)}}
+@media(prefers-reduced-transparency:reduce){#dBg{display:none}.rb{backdrop-filter:none;background:rgba(0,0,0,.6)}#detail.open{background:rgba(0,0,0,.6)}}
+/* cíle dotyku: hit-area aspoň 44 px bez změny vzhledu */
+.step button,.chipb,.seg button,.chips button,.sr .del,.it button,#dTime{position:relative}
+.step button::after,.chipb::after,.seg button::after,.chips button::after,.sr .del::after,.it button::after,#dTime::after,.xt button::after{content:"";position:absolute;inset:min(0px,calc(50% - 22px))}
+</style></head><body class="loading">
+<div id="pager"><div id="track">
+ <section class="page active in" id="v-home">
+  <div class="top"><div class="brand"><svg class="logo" viewBox="-10 -30 700 138" role="img" aria-label="Sousto"><path transform="translate(0 0)" d="M68 28C68 17 58 10 40 10C22 10 12 18 12 30C12 42 24 47 40 50C56 53 68 58 68 70C68 82 58 90 40 90C22 90 12 83 11 72" stroke="currentColor" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/><path transform="translate(108 0)" d="M10 50a40 40 0 1 0 80 0a40 40 0 1 0 -80 0" stroke="currentColor" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/><path transform="translate(236 0)" d="M10 10V50A40 40 0 0 0 90 50V10" stroke="#E5A500" style="stroke:var(--yolk)" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/><path transform="translate(364 0)" d="M68 28C68 17 58 10 40 10C22 10 12 18 12 30C12 42 24 47 40 50C56 53 68 58 68 70C68 82 58 90 40 90C22 90 12 83 11 72" stroke="currentColor" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/><path transform="translate(472 0)" d="M36 -12V66A24 24 0 0 0 60 90H66M10 10H66" stroke="currentColor" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/><path transform="translate(576 0)" d="M10 50a40 40 0 1 0 80 0a40 40 0 1 0 -80 0" stroke="currentColor" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/></svg></div><span class="streak" id="streak"></span></div>
+  <div class="days"><button class="dtab on" data-d="0">Dnes</button><button class="dtab" data-d="1">Včera</button><button class="dtab hidden" id="dcustom"></button>
+   <button class="dcal" id="dcal" aria-label="Vybrat den"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></button></div>
+  <div class="card hero" id="hero"><div><div class="big" id="rem">0</div><div class="lbl" id="remLbl"></div></div><span class="badge bad ob hidden" id="ob"></span><div class="ringbox" id="kring"></div></div>
+  <div class="card macros"><div class="mcs"><div class="mc" data-k="p"><div class="mv n"></div><div class="ml"></div><div class="ringbox"></div></div><div class="mc" data-k="s"><div class="mv n"></div><div class="ml"></div><div class="ringbox"></div></div><div class="mc" data-k="f"><div class="mv n"></div><div class="ml"></div><div class="ringbox"></div></div></div>
+  <button class="allnut" id="allNut" aria-haspopup="dialog"><span>Všechny živiny</span><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></div>
+  <div class="card water"><div class="wi" id="wIcon"></div><div class="wmid"><div class="wtop"><b id="wMl">0</b><span class="muted" id="wGoal"></span></div><div class="wbar"><i id="wFill"></i></div></div><button class="wbtn" id="wAdd">+250</button><button class="wbtn ghost" id="wUndo" aria-label="Vrátit">−</button></div>
+  <h2>Naposledy přidáno</h2><div id="meals"></div>
+ </section>
+ <section class="page" id="v-add">
+  <h1>Přidat jídlo</h1>
+  <input id="preHint" placeholder="Poznámka k jídlu (volitelné), např. zmrzlina vanilková" aria-label="Poznámka k jídlu" style="background:var(--surface);margin-bottom:12px">
+  <button class="bigtile" data-t="bCam"><span class="bi" data-i="cam" data-s="34"></span><b>Vyfotit jídlo</b><span class="s">Namiř na talíř, zbytek spočítá AI</span></button>
+  <div class="menu"><button class="tile" data-t="bGal"><span data-i="img"></span>Z galerie</button><button class="tile" data-t="bTxt"><span data-i="pen"></span>Napsat, co jsem jedl</button><button class="tile" data-t="bBar"><span data-i="bars"></span>Čárový kód / QR</button><button class="tile" data-t="bLab"><span data-i="tag"></span>Etiketa s hodnotami</button><button class="tile" data-t="bSrch"><span data-i="search"></span>Hledat v databázi</button><button class="tile" data-t="bFav"><span data-i="star"></span>Znovu přidat</button></div>
+ </section>
+ <section class="page" id="v-set">
+  <div class="card pf"><div class="av" id="av"></div><div id="whoami"></div><button class="btn ghost sm" id="logout" style="margin-top:14px">Odhlásit se</button></div>
+  <div class="card"><div class="row"><b>Tvoje denní cíle</b><button class="btn ghost sm" id="svOpen">Dotazník</button></div><p class="muted" id="goalNote" style="margin:8px 0 0"></p><div id="goalGrid"></div><button class="btn ghost sm hidden" id="goalReset" style="margin-top:12px">Vrátit na doporučené</button></div>
+  <div class="card"><div class="row"><b>AI poskytovatelé</b><button class="btn ghost sm" id="pvAdd">Přidat</button></div><p class="muted" id="pvNote" style="margin:8px 0 0"></p><div id="pvList"></div></div>
+  <div class="card"><b>Přihlášení a zabezpečení</b>
+   <div class="row" style="margin-top:12px"><span id="pwLbl">Heslo</span><button class="btn ghost sm" id="pwBtn">Změnit</button></div>
+   <div class="row hidden" id="gRow" style="margin-top:10px"><span>Google <span class="muted" id="gMail" style="font-weight:400;overflow-wrap:anywhere"></span></span><button class="btn ghost sm" id="gLink">Propojit</button></div>
+   <div class="row" style="margin-top:10px"><span>Dvoufázové ověření</span><button class="btn ghost sm" id="tfBtn">Zapnout</button></div><p class="muted" id="tfNote" style="margin:8px 0 0"></p>
+  </div>
+  <h2>Nastavení</h2>
+  <div class="card set">
+   <div class="r"><span>Jazyk</span><div class="seg" data-key="lang"><button data-v="cs">Čeština</button><button data-v="en">English</button></div></div>
+   <div class="r"><span>Vzhled</span><div class="seg" data-key="theme"><button data-v="auto">Auto</button><button data-v="light">Světlý</button><button data-v="dark">Tmavý</button></div></div>
+   <div class="r"><span>Velikost sklenice (ml)</span><input class="num2" id="sGlass" inputmode="numeric" aria-label="Velikost sklenice (ml)"></div>
+   <div class="r"><span>Animace</span><label class="sw"><input type="checkbox" id="sAnim"><i></i></label></div>
+   <div class="r"><span>Vibrace</span><label class="sw"><input type="checkbox" id="sVib"><i></i></label></div>
+<div class="r"><span>Naučené porce</span><button class="btn ghost sm" id="crBtn">Zobrazit</button></div>
+  </div>
+  <button class="btn ghost" id="export">Stáhnout data (CSV)</button>
+ </section>
+</div></div>
+<nav id="nav"><button class="tab on" data-p="0"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Domů</button><button class="fab" id="fab" aria-label="Přidat jídlo"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button><button class="tab" data-p="2"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>Profil</button></nav>
+<input type="file" id="fileCam" accept="image/*" capture="environment" class="vh"><input type="file" id="fileGal" accept="image/*" class="vh"><input type="file" id="fileBar" accept="image/*" capture="environment" class="vh"><input type="file" id="fileLab" accept="image/*" capture="environment" class="vh"><input type="file" id="fileX1" accept="image/*" capture="environment" class="vh"><input type="file" id="fileX2" accept="image/*" multiple class="vh">
+<div id="addMenu" class="hidden"><div class="panel"><div class="grab"></div><div class="menu">
+ <button class="tile" id="bCam"><span data-i="cam"></span>Vyfotit jídlo</button><button class="tile" id="bGal"><span data-i="img"></span>Z galerie</button>
+ <button class="tile" id="bTxt"><span data-i="pen"></span>Napsat, co jsem jedl</button><button class="tile" id="bBar"><span data-i="bars"></span>Čárový kód / QR</button>
+ <button class="tile" id="bLab"><span data-i="tag"></span>Etiketa s hodnotami</button><button class="tile" id="bSrch"><span data-i="search"></span>Hledat v databázi</button>
+ <button class="tile wide" id="bFav"><span data-i="star"></span>Znovu přidat</button></div></div></div>
+<div id="srch" class="hidden"><div class="panel" style="max-height:85vh;max-height:85dvh;overflow:auto"><div class="grab"></div>
+ <div style="display:grid;grid-template-columns:1fr auto;gap:8px"><input id="q" placeholder="Např. kuřecí prsa, rohlík, Milka" aria-label="Hledat jídlo" style="background:var(--surface)"><button class="btn" id="qgo" style="width:auto">Hledat</button></div>
+ <p class="muted" style="margin:8px 4px">Open Food Facts (české výrobky) a USDA (obecné potraviny, hledej anglicky).</p><div id="qr"></div></div></div>
+<div id="txt" class="hidden"><div class="panel"><div class="grab"></div><div id="txRc" class="hidden"><label for="rcName">Název receptu</label><input id="rcName" maxlength="80" placeholder="Např. Kuře s rýží" style="background:var(--surface)"><label>Počet porcí</label><div class="step"><button id="rcMinus" aria-label="Méně porcí">−</button><span id="rcVal">4</span><button id="rcPlus" aria-label="Více porcí">+</button></div></div><textarea id="tx" rows="3" placeholder="Např. 2 vejce, 2 plátky chleba s máslem a káva s mlékem" aria-label="Popis jídla"></textarea><button class="btn" id="txGo" style="margin-top:10px">Spočítat</button></div></div>
+<div id="favs" class="hidden"><div class="panel" style="max-height:80vh;max-height:80dvh;overflow:auto"><div class="grab"></div><b class="pt">Znovu přidat</b><div class="seg" id="raSeg" role="group" aria-label="Znovu přidat"><button data-v="fav">Oblíbená</button><button data-v="rec">Nedávná</button><button data-v="yes">Včera</button><button data-v="rcp">Recepty</button></div><div id="raTop"></div><div id="fl"></div></div></div>
+<div id="nut" class="hidden"><div class="panel"><div class="grab"></div>
+ <div style="display:flex;align-items:center;gap:10px"><span class="wi" id="nIcon"></span><b id="nName" style="font-size:var(--fs-20)"></b></div>
+ <div class="nbig"><b id="nVal">0</b><span class="muted" id="nGoal"></span></div>
+ <div class="wbar"><i id="nFill"></i></div><div class="nrest" id="nRest"></div>
+ <h3>Dnes nejvíc přidalo</h3><div id="nTop"></div>
+ <h3>Posledních 7 dní</h3><div class="wk" id="nWeek"></div><div class="muted" id="nAvg" style="margin-top:6px"></div>
+ <p class="muted" id="nNote" style="margin-top:12px"></p></div></div>
+<div id="nall" class="hidden"><div class="panel"><div class="grab"></div><b class="pt">Všechny živiny</b><p class="muted" id="nallSub" style="margin:4px 0 14px"></p><div id="nallRows"></div><p class="muted" id="nallNote" style="margin-top:10px"></p></div></div>
+<div id="cal" class="hidden"><div class="panel"><div class="grab"></div>
+ <div class="row" style="margin-bottom:10px"><button class="star" id="calP" aria-label="Předchozí měsíc">‹</button><b id="calT"></b><button class="star" id="calN" aria-label="Další měsíc">›</button></div>
+ <div class="cg"><span class="wd">Po</span><span class="wd">Út</span><span class="wd">St</span><span class="wd">Čt</span><span class="wd">Pá</span><span class="wd">So</span><span class="wd">Ne</span></div><div class="cg" id="calG"></div></div></div>
+<div id="tp" class="hidden"><div class="panel"><div class="grab"></div><b class="pt">Čas jídla</b><div class="tpc"><div class="tpl" id="tpH"></div><div class="tpl" id="tpM"></div></div><button class="btn" id="tpOk">Hotovo</button></div></div>
+<div id="prov" class="hidden"><div class="panel"><div class="grab"></div>
+ <b id="pvTitle" class="pt">Přidat poskytovatele</b>
+ <div class="chips" id="pvPre"></div><p class="muted" id="pvHelp" style="margin:0 4px 4px"></p>
+ <label for="pvName">Název</label><input id="pvName" style="background:var(--surface)">
+ <label for="pvUrl">Adresa API</label><input id="pvUrl" autocapitalize="none" style="background:var(--surface)">
+ <label for="pvKey">API klíč</label><input id="pvKey" type="password" autocomplete="off" style="background:var(--surface)">
+ <label for="pvModel">Modely (oddělené čárkou)</label><input id="pvModel" autocapitalize="none" style="background:var(--surface)">
+ <label for="pvTime">Časový limit (s)</label><input id="pvTime" inputmode="numeric" style="background:var(--surface)">
+ <p class="muted" id="pvErr" style="color:var(--protein-t);min-height:1.2em;margin:8px 4px 0"></p>
+ <button class="btn" id="pvSave" style="margin-top:6px">Uložit</button></div></div>
+<div id="tf" class="hidden"><div class="panel"><div class="grab"></div>
+ <b id="tfTitle" class="pt">Dvoufázové ověření</b>
+ <div id="tfA">
+  <p class="muted" style="margin:0 4px">1. V ověřovací aplikaci (Google Authenticator, Aegis, Microsoft Authenticator) přidej účet ručně pomocí tohoto klíče.</p>
+  <div class="tfkey" id="tfKey"></div>
+  <div class="tfrow" style="margin-top:0"><button class="btn ghost sm" id="tfCopy">Zkopírovat klíč</button><button class="btn ghost sm" id="tfOpen">Otevřít v aplikaci</button></div>
+  <p class="muted" style="margin:14px 4px 0">2. Opiš 6místný kód, který aplikace ukazuje.</p>
+  <label for="tfCode">Kód z aplikace</label><input id="tfCode" inputmode="numeric" autocomplete="one-time-code" style="background:var(--surface)">
+  <p class="muted" id="tfErr" role="alert" style="color:var(--protein-t);min-height:1.2em;margin:8px 4px 0"></p>
+  <button class="btn" id="tfOn" style="margin-top:6px">Zapnout</button>
+ </div>
+ <div id="tfB" class="hidden">
+  <p class="muted" style="margin:0 4px">Ulož si těchto 8 záložních kódů na bezpečné místo, třeba do správce hesel. Každý jde použít jednou, když ztratíš telefon. Znovu se nezobrazí.</p>
+  <div class="tfcodes" id="tfCodes"></div>
+  <div class="tfrow"><button class="btn ghost sm" id="tfCopyC">Zkopírovat kódy</button><button class="btn sm" id="tfDone">Hotovo</button></div>
+ </div>
+ <div id="tfC" class="hidden">
+  <p class="muted" style="margin:0 4px">Pro vypnutí zadej heslo a kód z aplikace nebo záložní kód.</p>
+  <label for="tfPw">Heslo</label><input id="tfPw" type="password" autocomplete="current-password" style="background:var(--surface)">
+  <label for="tfCode2">Kód</label><input id="tfCode2" autocomplete="one-time-code" autocapitalize="none" style="background:var(--surface)">
+  <p class="muted" id="tfErr2" role="alert" style="color:var(--protein-t);min-height:1.2em;margin:8px 4px 0"></p>
+  <button class="btn" id="tfOff" style="margin-top:6px">Vypnout</button>
+ </div>
+</div></div>
+<div id="pw" class="hidden"><div class="panel"><div class="grab"></div>
+ <b id="pwTitle" class="pt">Změnit heslo</b>
+ <div id="pwOldBox"><label for="pwO">Současné heslo</label><input id="pwO" type="password" autocomplete="current-password" style="background:var(--surface)"></div>
+ <div id="pwCodeBox" class="hidden"><label for="pwC">Kód z ověřovací aplikace</label><input id="pwC" autocomplete="one-time-code" autocapitalize="none" style="background:var(--surface)"></div>
+ <label for="pwN">Nové heslo (aspoň 8 znaků)</label><input id="pwN" type="password" autocomplete="new-password" style="background:var(--surface)">
+ <label for="pwN2">Nové heslo znovu</label><input id="pwN2" type="password" autocomplete="new-password" style="background:var(--surface)">
+ <p class="muted" id="pwErr" role="alert" style="color:var(--protein-t);min-height:1.2em;margin:8px 4px 0"></p>
+ <button class="btn" id="pwSave" style="margin-top:6px">Uložit heslo</button>
+ <div id="pwG" class="hidden" style="margin-top:14px"><p class="muted" id="pwGT" style="margin:0 4px 8px">Nepamatuješ si současné heslo? Potvrď změnu přes Google.</p><div id="pwGBtn" style="display:flex;justify-content:center;min-height:44px"></div></div>
+</div></div>
+<div id="gp" class="hidden"><div class="panel"><div class="grab"></div>
+ <b class="pt">Propojit s Google</b>
+ <p class="muted" style="margin:6px 4px 0">Po propojení se budeš moci přihlásit tlačítkem Google. Heslo zůstane funkční.</p>
+ <div id="gpBtn" style="display:flex;justify-content:center;min-height:44px;margin:14px 0"></div>
+ <p class="muted" id="gpErr" role="alert" style="color:var(--protein-t);min-height:1.2em;margin:0 4px"></p>
+</div></div>
+<div id="cr" class="hidden"><div class="panel" style="max-height:80vh;max-height:80dvh;overflow:auto"><div class="grab"></div><b class="pt">Naučené porce</b><p class="muted" style="margin:4px 4px 12px">Když při ukládání jídla upravíš gramy, aplikace si to zapamatuje. Po druhé podobné úpravě ti příště nabídne tvoje porce.</p><div id="crl"></div><button class="btn ghost sm hidden" id="crAll" style="margin-top:12px">Smazat vše</button></div></div>
+<div id="dlg" class="hidden"><div class="dlgc"><b id="dT" style="font-size:var(--fs-20)"></b><p id="dX" class="muted" style="white-space:pre-line;margin:8px 0 4px"></p><input id="dI" class="hidden" style="margin-top:8px"><div class="grid2" style="margin-top:16px"><button class="btn ghost" id="dNo"></button><button class="btn" id="dOk"></button></div></div></div>
+<div id="detail" class="hidden" role="dialog" aria-modal="true" aria-label="Detail jídla">
+ <div id="dBg"></div><div id="dCol"><div id="dProbe" style="position:absolute;visibility:hidden;padding-top:env(safe-area-inset-top,0px)"></div>
+ <div id="dPhoto"><div id="dPimg"></div><div class="dtop"><button class="rb" id="dBack" aria-label="Zpět"></button><span>Výživa</span><button class="rb" id="dDel" aria-label="Smazat"></button></div></div>
+ <div id="dBody"><div id="dGrab" role="button" tabindex="0" aria-label="Velikost panelu" aria-expanded="false"><div class="grab"></div></div><div id="dScroll">
+  <div class="meta"><button class="chip" id="dTime" aria-label="Čas jídla"></button><span class="muted" id="dSt" aria-live="polite"></span></div>
+  <div id="dErr" class="card err hidden" role="alert"><div class="mh"><span id="dErrIc"></span><b id="dErrT"></b></div><p class="muted" id="dErrB" style="margin:0 0 10px"></p><div class="grid2"><button class="btn ghost sm" id="eRetry">Zkusit znovu</button><button class="btn ghost sm" id="eAlt">Popsat textem</button></div></div>
+  <div id="dMore" class="card more hidden"><div class="mh"><span id="dMoreIc"></span><b id="dMoreT"></b></div><div id="dExtra" class="xtr"></div><div class="grid2"><button class="btn ghost sm" id="mCam">Vyfotit</button><button class="btn ghost sm" id="mGal">Z galerie</button></div><button class="btn sm hidden" id="mRun" style="margin-top:10px">Analyzovat znovu i s těmito fotkami</button></div>
+  <div id="dSug" class="card more hidden"><div class="mh"><span id="dSugIc"></span><b><span id="dSugL">Obvykle upravuješ porce:</span> <span id="dSugV"></span></b></div><div class="grid2"><button class="btn sm" id="sugUse">Použít moje porce</button><button class="btn ghost sm" id="sugNo">Ne, díky</button></div></div>
+<div class="namerow"><input id="dName" placeholder="Název jídla" aria-label="Název jídla"><button id="dFav" class="star" aria-label="Oblíbené" aria-pressed="false"></button><div class="step"><button id="mMinus" aria-label="Méně">−</button><span id="mVal">1</span><button id="mPlus" aria-label="Více">+</button></div></div>
+  <div class="card nutri"><div class="cal"><div class="ico" id="icoK"></div><div><div class="muted">Kalorie</div><div class="num" id="dK">0</div></div></div>
+   <div id="dM" class="cols"></div><div id="dM2" class="cols cols4"></div>
+   <div class="hs"><div class="ico" id="icoH"></div><div style="flex:1"><div class="row"><span>Zdravost</span><span id="hsV"></span></div><div class="bar"><i id="hsB"></i></div></div></div></div>
+  <p class="muted" id="dNote"></p><h2>Ingredience</h2><div id="rows" class="card list"></div>
+  </div>
+ </div>
+ <div id="dBar"><button class="btn ghost" id="dFix"></button><button class="btn" id="dDone">Uložit jídlo</button></div>
+ </div>
+</div>
+<div id="survey" class="hidden"><div class="card">
+ <h1 style="margin-bottom:4px">Přizpůsobíme tvé cíle</h1><p class="muted" style="margin:0 0 6px">Odpověz na pár otázek, spočítáme kalorie, bílkoviny, cukry i vodu. Je to jen orientační odhad, ne lékařská rada.</p>
+ <label>Pohlaví</label><p class="why">Pro výpočet energie se liší výchozí rovnice.</p><div class="seg" data-sv="sex"><button data-v="m">Muž</button><button data-v="f">Žena</button></div>
+ <p class="why" style="margin-top:14px">Věk a výška určují, kolik energie spotřebuješ v klidu.</p><div class="grid2"><div><label for="vAge">Věk</label><input id="vAge" inputmode="decimal" autocomplete="off"></div><div><label for="vH">Výška (cm)</label><input id="vH" inputmode="decimal" autocomplete="off"></div></div>
+ <label for="vW">Váha (kg)</label><p class="why">Z váhy se počítá výdej energie a příjem bílkovin.</p><input id="vW" inputmode="decimal" autocomplete="off">
+ <label>Aktivita</label><p class="why">Určuje, kolik energie za den navíc spotřebuješ.</p>
+ <div class="opts" data-sv="act"><button class="opt" data-v="1.2">Sedavá<small>kancelář, málo pohybu</small></button><button class="opt" data-v="1.375">Lehká<small>cvičení 1–3× týdně</small></button><button class="opt" data-v="1.55">Střední<small>cvičení 3–5× týdně</small></button><button class="opt" data-v="1.725">Vysoká<small>cvičení 6–7× týdně nebo fyzická práce</small></button></div>
+ <label>Cíl</label><p class="why">Podle cíle se upraví denní kalorie.</p><div class="seg" data-sv="goal"><button data-v="lose">Zhubnout</button><button data-v="maintain">Udržet</button><button data-v="gain">Nabrat</button></div>
+ <div class="vout" id="vOut"></div>
+ <p class="muted hidden" id="vTeen" style="margin:0 4px 10px">Do 18 let je výpočet jen orientační: počítá se podle vzorce pro mládež a hubnutí je vypnuté. Cíle a jídelníček radši probírej s rodičem nebo lékařem.</p>
+ <p class="muted" id="vErr" style="color:var(--protein-t);min-height:1.2em;margin:0 4px 6px"></p>
+ <button class="btn" id="vSave">Uložit cíle</button><button class="btn ghost" id="vSkip" style="margin-top:8px">Přeskočit</button>
+</div></div>
+<div id="auth" class="hidden"><div class="card" style="width:100%;max-width:400px">
+ <h1 style="margin-bottom:10px"><svg class="logo" viewBox="-10 -30 700 138" role="img" aria-label="Sousto" style="height:30px"><path transform="translate(0 0)" d="M68 28C68 17 58 10 40 10C22 10 12 18 12 30C12 42 24 47 40 50C56 53 68 58 68 70C68 82 58 90 40 90C22 90 12 83 11 72" stroke="currentColor" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/><path transform="translate(108 0)" d="M10 50a40 40 0 1 0 80 0a40 40 0 1 0 -80 0" stroke="currentColor" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/><path transform="translate(236 0)" d="M10 10V50A40 40 0 0 0 90 50V10" stroke="#E5A500" style="stroke:var(--yolk)" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/><path transform="translate(364 0)" d="M68 28C68 17 58 10 40 10C22 10 12 18 12 30C12 42 24 47 40 50C56 53 68 58 68 70C68 82 58 90 40 90C22 90 12 83 11 72" stroke="currentColor" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/><path transform="translate(472 0)" d="M36 -12V66A24 24 0 0 0 60 90H66M10 10H66" stroke="currentColor" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/><path transform="translate(576 0)" d="M10 50a40 40 0 1 0 80 0a40 40 0 1 0 -80 0" stroke="currentColor" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/></svg></h1><p class="muted" style="margin:0 0 8px">Přihlas se, ať se jídla ukládají na všech zařízeních.</p>
+ <label for="aName">Jméno</label><input id="aName" autocomplete="username" autocapitalize="none">
+ <label for="aPass">Heslo (aspoň 8 znaků)</label><input id="aPass" type="password" autocomplete="current-password">
+ <div id="aCodeBox" class="hidden"><label for="aCode">Kód z ověřovací aplikace</label><p class="why">Zadej 6 číslic, nebo záložní kód.</p><input id="aCode" inputmode="text" autocomplete="one-time-code" autocapitalize="none"></div>
+ <p class="muted" id="aErr" style="color:var(--protein-t);min-height:1.2em"></p>
+ <button class="btn" id="aLogin">Přihlásit se</button><button class="btn ghost" id="aReg" style="margin-top:10px">Vytvořit účet</button>
+ <div id="gBox" class="hidden" style="margin-top:16px"><p class="muted" style="text-align:center;margin:0 0 10px">nebo</p><div id="gBtn" style="display:flex;justify-content:center;min-height:44px"></div></div>
+ <button class="btn ghost sm" id="aForgot" style="margin-top:12px;display:block;margin-left:auto;margin-right:auto">Zapomněl jsi heslo?</button>
+</div></div>
+<div id="toast" class="hidden" role="status" aria-live="polite"><span id="toastI"></span><span id="toastT"></span><button id="toastA" class="hidden"></button></div>
+<div id="net" class="hidden" role="status">Nemáš připojení. Zobrazená data nemusí být aktuální.</div>
+<script>
+const $=s=>document.querySelector(s),$$=s=>document.querySelectorAll(s),R=Math.round,iso=d=>d.toLocaleDateString("sv");
+const SHEET_IDS=["addMenu","srch","txt","favs","nut","nall","cal","tp","prov","tf","pw","gp","cr"];
+var Sheet={ready:false};
+const show=(id,on)=>{const k=id.slice(1);if(Sheet.ready&&SHEET_IDS.includes(k)){on?Sheet.open(k):Sheet.close(k)}else $(id).classList.toggle("hidden",!on)};
+// ---------- pohybový základ: pružina, rychlost, gumový okraj, inert ----------
+const Motion={spring(o){let x=o.from,v=o.v||0,to=o.to,alive=true,raf=0,last=0;const E=o.eps==null?.4:o.eps,VE=o.veps==null?8:o.veps;const w=2*Math.PI/(o.response||.4),k=w*w,c=2*(o.damping==null?1:o.damping)*w;
+ const step=t=>{if(!alive)return;const dt=Math.min(.05,Math.max(.0002,(t-last)/1000||.016));last=t;const m=Math.ceil(dt/.004),h=dt/m;for(let i=0;i<m;i++){v+=(-k*(x-to)-c*v)*h;x+=v*h}
+  if(Math.abs(x-to)<E&&Math.abs(v)<VE){alive=false;o.onUpdate(to,0);o.onEnd&&o.onEnd();return}o.onUpdate(x,v);raf=requestAnimationFrame(step)};
+ raf=requestAnimationFrame(t=>{last=t;step(t)});return{stop(){alive=false;cancelAnimationFrame(raf)},retarget(t){to=t},get x(){return x},get v(){return v}}}};
+const rubber=(d,dim)=>(1-1/(d*.55/dim+1))*dim;
+const velocity=h=>{const n=performance.now();while(h.length>2&&n-h[0][0]>100)h.shift();if(h.length<2)return 0;const a=h[0],b=h[h.length-1];return(b[1]-a[1])/Math.max(1,b[0]-a[0])};
+const INERT=new Map();
+const inertOthers=el=>{const held=[];[...document.body.children].forEach(c=>{if(c===el||["SCRIPT","STYLE","LINK","META","INPUT"].includes(c.tagName)||["toast","dlg"].includes(c.id)||c.classList.contains("hidden"))return;INERT.set(c,(INERT.get(c)||0)+1);c.inert=true;held.push(c)});return()=>held.forEach(c=>{const k=(INERT.get(c)||1)-1;if(k<=0){INERT.delete(c);c.inert=false}else INERT.set(c,k)})};
+// ---------- panely (bottom sheets) ----------
+(()=>{const LBL={addMenu:"Přidat jídlo",srch:"Hledat jídlo",txt:"Popsat jídlo textem",cal:"Kalendář"},S={},stack=[],cl=(v,a,b)=>Math.max(a,Math.min(b,v));
+ const render=(s,y)=>{s.y=y;s.panel.style.transform=`translateY(${y}px)`;s.el.style.background=`rgba(0,0,0,${.45*(1-cl(y/s.H,0,1))})`};
+ const settle=(s,v)=>{s.closing=false;s.spr=Motion.spring({from:s.y,to:0,v:v*1000,response:.4,damping:v<-.5?.85:1,onUpdate:y=>render(s,y),onEnd:()=>{s.spr=null}})};
+ function open(id){const s=S[id];if(s.open&&!s.closing)return;s.spr&&s.spr.stop();s.spr=null;s.closing=false;s.el.classList.remove("hidden");s.H=s.panel.offsetHeight+8;
+  if(!s.open){s.opener=document.activeElement;s.restore=inertOthers(s.el);s.open=true;stack.push(id);s.panel.scrollTop=0;render(s,s.H);s.panel.setAttribute("tabindex","-1");s.panel.focus({preventScroll:true})}
+  if(noAnim()){render(s,0);return}
+  s.spr=Motion.spring({from:s.y,to:0,v:0,response:.4,damping:1,onUpdate:y=>render(s,y),onEnd:()=>{s.spr=null}})}
+ function close(id,v0){const s=S[id];if(!s.open||s.closing)return;s.closing=true;s.spr&&s.spr.stop();s.H=s.panel.offsetHeight+8;
+  const fin=()=>{s.spr=null;s.el.classList.add("hidden");s.el.style.background="";s.panel.style.transform="";s.open=false;s.closing=false;const i=stack.indexOf(id);if(i>=0)stack.splice(i,1);
+   s.restore&&s.restore();s.restore=null;const o=s.opener,a=document.activeElement;s.opener=null;if(o&&o.isConnected&&o.focus&&!o.closest("[inert]")&&(s.panel.contains(a)||a===document.body)){try{o.focus({preventScroll:true})}catch(e){}}};
+  if(noAnim()){fin();return}
+  s.spr=Motion.spring({from:s.y,to:s.H,v:(v0||0)*1000,response:.34,damping:1,eps:2,veps:90,onUpdate:y=>render(s,y),onEnd:fin})}
+ const mv=(s,cy,ev)=>{const g=s.g;if(!g)return;
+  if(!g.on){const dy=cy-g.cy0;if(Math.abs(dy)<8)return;if(dy>0&&s.panel.scrollTop<=0&&s.open){g.on=true;g.cy0=cy;g.y0=s.y;g.hist=[[performance.now(),cy]];s.spr&&s.spr.stop();s.spr=null;s.closing=false;s.H=s.panel.offsetHeight+8}else{s.g=null;return}}
+  g.hist.push([performance.now(),cy]);if(Math.abs(cy-g.cy0)>4)g.moved=true;
+  let y=g.y0+(cy-g.cy0);if(y<0)y=-rubber(-y,60);render(s,Math.min(y,s.H));if(ev&&ev.cancelable)ev.preventDefault()};
+ const end=s=>{const g=s.g;s.g=null;if(!g||!g.on)return;const v=velocity(g.hist),y=Math.max(s.y,0);
+  if(g.moved&&(y>s.H*.25||(v>.11&&y>24)))close(s.id,v);else settle(s,g.moved?v:0)};
+ SHEET_IDS.forEach(id=>{const el=$("#"+id),panel=el.querySelector(".panel"),grab=panel.querySelector(".grab"),s=S[id]={id,el,panel,y:0,H:400,spr:null,open:false,closing:false,opener:null,restore:null,g:null};
+  panel.setAttribute("role","dialog");panel.setAttribute("aria-modal","true");
+  const t=id==="cal"?null:panel.querySelector("b,h2,h3");if(t){t.id=t.id||id+"T";panel.setAttribute("aria-labelledby",t.id)}else panel.setAttribute("aria-label",LBL[id]||"Panel");
+  if(grab){grab.addEventListener("pointerdown",e=>{if(!s.open)return;try{grab.setPointerCapture(e.pointerId)}catch(_){}s.spr&&s.spr.stop();s.spr=null;s.closing=false;s.H=panel.offsetHeight+8;s.g={cy0:e.clientY,y0:s.y,hist:[[performance.now(),e.clientY]],on:true,moved:false}});
+   grab.addEventListener("pointermove",e=>mv(s,e.clientY,e));["pointerup","pointercancel"].forEach(t=>grab.addEventListener(t,()=>end(s)))}
+  panel.addEventListener("touchstart",e=>{if(!s.open||e.touches.length!==1||e.target.closest(".grab"))return;s.g={cy0:e.touches[0].clientY,y0:s.y,hist:[],on:false,moved:false}},{passive:true});
+  panel.addEventListener("touchmove",e=>mv(s,e.touches[0].clientY,e),{passive:false});["touchend","touchcancel"].forEach(t=>panel.addEventListener(t,()=>end(s)))});
+ document.addEventListener("keydown",e=>{if(e.key!=="Escape"||!$("#dlg").classList.contains("hidden"))return;const t=stack[stack.length-1];if(t){close(t);e.preventDefault();return}if(!$("#detail").classList.contains("hidden"))closeDet()});
+ Object.assign(Sheet,{open,close,top:()=>stack[stack.length-1],ready:true})})();
+const J=(m,b)=>({method:m,headers:{"Content-Type":"application/json"},body:JSON.stringify(b)});
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const LS=(k,d)=>localStorage.getItem(k)??d;
+const fmt1=v=>(v<10?(+v).toFixed(1):String(Math.round(v))).replace(".",localStorage.getItem("lang")==="en"?".":",");
+let LANG=LS("lang","cs"),token=LS("token","");
+const LOC=()=>LANG==="en"?"en":"cs";
+const S={loaded:false,loadErr:false,day:iso(new Date()),set:{kcal:2000,protein:125,sugar:50,fat:67,water:2000,carbs:250,fiber:30,satfat:20,salt:5,glass:250,profile:null,recommended:null,custom:{}},meals:[],det:null,tot:{k:0,p:0,c:0,s:0,f:0,fi:0,sat:0,sa:0},water:0,seen:new Set(),flash:false,provs:[],shared:false,asked:false};
+const noAnim=()=>document.documentElement.classList.contains("no-anim")||matchMedia("(prefers-reduced-motion:reduce)").matches;
+const buzz=(ms=12)=>{if(LS("vib","1")!=="0"&&navigator.vibrate)navigator.vibrate(ms)};
+const nowT=()=>new Date().toLocaleTimeString("cs",{hour:"2-digit",minute:"2-digit"});
+// ---------- ikony ----------
+const ICO={check:'<path d="M20 6L9 17l-5-5"/>',x:'<path d="M18 6L6 18M6 6l12 12"/>',flame:'<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.07-2.14-.22-4.05 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.15.43-2.29 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',zap:'<path d="M13 2L3 14h9l-1 8 10-12h-9z"/>',leaf:'<path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.5 19 2c1 2 2 4.2 2 8 0 5.5-4.8 10-10 10z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.5 12 13 13 12"/>',drop:'<path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/>',heart:'<path d="M12 21s-8-5-8-11a4.5 4.5 0 0 1 8-2.5A4.5 4.5 0 0 1 20 10c0 6-8 11-8 11z"/>',back:'<path d="M19 12H5M12 19l-7-7 7-7"/>',trash:'<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>',spark:'<path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/>',cam:'<path d="M3 8h4l2-3h6l2 3h4v12H3z"/><circle cx="12" cy="13" r="4"/>',img:'<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 9"/>',pen:'<path d="M4 20h4L19 9l-4-4L4 16z"/>',bars:'<path d="M4 6v12M8 6v12M12 6v12M16 6v12M20 6v12"/>',tag:'<path d="M4 4h8l8 8-8 8-8-8z"/><circle cx="8.5" cy="8.5" r="1"/>',search:'<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',plus:'<path d="M12 5v14M5 12h14"/>',star:'<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',alert:'<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.01"/>',cube:'<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/>'};
+const ic=(n,s=18,c="currentColor")=>`<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICO[n]}</svg>`;
+$$("[data-i]").forEach(e=>e.innerHTML=ic(e.dataset.i,+e.dataset.s||24));
+$("#wIcon").innerHTML=ic("drop",22,"var(--fat)");$("#ob").innerHTML=ic("alert",13)+"Překročeno";
+$("#dBack").innerHTML=ic("back",22);$("#dDel").innerHTML=ic("trash",20);$("#icoK").innerHTML=ic("flame",28,"var(--carb)");$("#icoH").innerHTML=ic("heart",26,"var(--protein)");$("#dFix").innerHTML=ic("spark",18)+"Opravit výsledek";
+// ---------- přístupnost: stav z tříd ----------
+(()=>{const MAP=[[".dtab","aria-pressed","on"],[".seg button","aria-pressed","on"],[".chips button","aria-pressed","on"],["#dFav","aria-pressed","on"],[".opt","aria-pressed","on"],[".cd","aria-pressed","sel"]];
+ const one=e=>{if(!e||e.nodeType!==1)return;for(const[s,a,c]of MAP)if(e.matches(s))e.setAttribute(a,e.classList.contains(c));if(e.matches(".tab"))e.classList.contains("on")?e.setAttribute("aria-current","page"):e.removeAttribute("aria-current");if(e.matches(".sr,.meal,.mc,.hero")&&!e.hasAttribute("role")){e.setAttribute("role","button");e.tabIndex=0;e.addEventListener("keydown",ev=>{if((ev.key==="Enter"||ev.key===" ")&&ev.target===e){ev.preventDefault();e.click()}})}};
+ const all=r=>{[...r.querySelectorAll(MAP.map(m=>m[0]).join(",")+",.tab,.sr,.meal,.mc,.hero")].forEach(one)};
+ all(document);
+ new MutationObserver(ms=>ms.forEach(m=>{if(m.type==="attributes")one(m.target);else m.addedNodes.forEach(n=>{if(n.nodeType===1){one(n);all(n)}})})).observe(document.body,{attributes:true,attributeFilter:["class"],childList:true,subtree:true})})();
+// ---------- překlad ----------
+const EN={"Nejsi online. Zkus to znovu, až se připojíš.":"You are offline. Try again when you are connected.","Server neodpovídá. Zkontroluj, jestli běží počítač s aplikací.":"The server is not responding. Check that the computer running the app is on.","Přihlášení vypršelo. Přihlas se znovu.":"Your session expired. Please sign in again.","Server je starší než aplikace. Nahraj nový balíček a restartuj server.":"The server is older than the app. Upload the new package and restart the server.","Nemáš připojení. Zobrazená data nemusí být aktuální.":"You are offline. The data shown may be out of date.","Nepodařilo se načíst den":"Could not load the day","Zkontroluj připojení a zkus to znovu.":"Check your connection and try again.","Zkusit znovu":"Try again","Zatím nic zapsáno":"Nothing logged yet","Vyfoť první jídlo a spočítám kalorie a živiny.":"Take a photo of your first meal and I will count calories and nutrients.","V tento den nic nezapsáno":"Nothing logged on this day","Jídla přidáš na úvodní obrazovce pro dnešek.":"You can add meals for today on the home screen.","Denní limit analýz je vyčerpán":"Daily analysis limit reached","Zítra to zkus znovu, nebo přidej vlastní AI klíč v Profilu.":"Try again tomorrow, or add your own AI key in Profile.","Otevřít Profil":"Open Profile","Popsat textem":"Describe with text","Analýza se nespojila":"The analysis could not connect","AI jídlo nepoznala":"The AI did not recognize the food","AI neodpověděla":"The AI did not respond","Zkus to znovu za chvíli, případně vyfoť jídlo při lepším světle nebo ho popiš textem.":"Try again in a moment, or photograph the food in better light, or describe it with text.","Zkus to znovu, vyfoť jídlo z jiného úhlu nebo při lepším světle, případně ho popiš textem.":"Try again, photograph the food from another angle or in better light, or describe it with text.","Jídlo uloženo":"Meal saved","Jídlo smazáno":"Meal deleted","Přidej aspoň jednu surovinu.":"Add at least one ingredient.","Export se nepovedl. Zkus to znovu.":"Export failed. Try again.","Nic jsem nenašel. Zkus kratší nebo jiné slovo.":"I found nothing. Try a shorter or different word.","Zatím tu nic není. Hvězdičkou v detailu jídla si jídlo uložíš.":"Nothing here yet. Use the star in the meal details to save a meal.","Uložit jídlo":"Save meal","Uložit změny":"Save changes","Pro výpočet energie se liší výchozí rovnice.":"The default energy equation differs by sex.","Věk a výška určují, kolik energie spotřebuješ v klidu.":"Age and height determine how much energy you use at rest.","Z váhy se počítá výdej energie a příjem bílkovin.":"Weight is used to estimate energy use and protein intake.","Určuje, kolik energie za den navíc spotřebuješ.":"It sets how much extra energy you use per day.","Podle cíle se upraví denní kalorie.":"Your goal adjusts the daily calories.","Nad limitem":"Over limit","Energie a makro":"Energy and macros","Limity":"Limits","Další":"Other","max g":"max g","Kalorie":"Calories","Bílkoviny":"Protein","Sacharidy":"Carbs","Tuky":"Fat","Cukry":"Sugars","Nasycené tuky":"Saturated fat","Sůl":"Salt","Voda":"Water","Přidat jídlo":"Add food","Hledat jídlo":"Search food","Popsat jídlo textem":"Describe food","Kalendář":"Calendar","Velikost panelu":"Panel size","Detail jídla":"Meal details","Panel":"Panel","Všechny živiny":"All nutrients","Sacharidy celkem":"Total carbs","z toho cukry":"of which sugars","z toho nasycené":"of which saturated","Vláknina":"Fiber","Sůl":"Salt","Nasycené":"Saturated","Cíl splněn":"Goal reached","Vyfotit":"Take photo","Analyzovat znovu i s těmito fotkami":"Re-analyze with these photos","Chceš přesnější výsledek? Přidej fotku ingrediencí nebo jiného úhlu.":"Want a more accurate result? Add a photo of the ingredients or another angle.","Na fotce jsem jídlo nepoznal. Zkus jiný úhel nebo vyfoť jednotlivé ingredience.":"I could not recognize the food. Try another angle or photograph the ingredients.","Sacharidy (g)":"Carbs (g)","Vláknina (g)":"Fiber (g)","Nasycené tuky – max (g)":"Saturated fat – max (g)","Sůl – max (g)":"Salt – max (g)","Domů":"Home","Profil":"Profile","Přidat jídlo":"Add food","Vyfotit jídlo":"Take a photo","Namiř na talíř, zbytek spočítá AI":"Point at your plate, the AI does the rest","Z galerie":"From gallery","Napsat, co jsem jedl":"Type what I ate","Čárový kód / QR":"Barcode / QR","Etiketa s hodnotami":"Nutrition label","Hledat v databázi":"Search database","Oblíbená jídla":"Favorites","Dnes":"Today","Včera":"Yesterday","Vybrat den":"Pick a day","Naposledy přidáno":"Recently added","Nastavení":"Settings","Jazyk":"Language","Vzhled":"Appearance","Auto":"Auto","Světlý":"Light","Tmavý":"Dark","Velikost sklenice (ml)":"Glass size (ml)","Animace":"Animations","Vibrace":"Haptics","Stáhnout data (CSV)":"Download data (CSV)","Odhlásit se":"Log out","Přihlásit se":"Log in","Vytvořit účet":"Create account","Jméno":"Name","Heslo (aspoň 8 znaků)":"Password (8+ characters)","Přihlas se, ať se jídla ukládají na všech zařízeních.":"Sign in to keep your meals synced on all devices.","Spočítat":"Calculate","Hledat":"Search","Např. kuřecí prsa, rohlík, Milka":"E.g. chicken breast, bread roll, Milka","Hledat jídlo":"Search food","Open Food Facts (české výrobky) a USDA (obecné potraviny, hledej anglicky).":"Open Food Facts (packaged products) and USDA (generic foods, search in English).","Např. 2 vejce, 2 plátky chleba s máslem a káva s mlékem":"E.g. 2 eggs, 2 slices of bread with butter and coffee with milk","Popis jídla":"Meal description","Výživa":"Nutrition","Název jídla":"Meal name","Čas jídla":"Meal time","Kalorie":"Calories","Bílkoviny":"Protein","Sacharidy":"Carbs","Cukry":"Sugars","Tuky":"Fats","Zdravost":"Health score","Ingredience":"Ingredients","Opravit výsledek":"Fix results","Hotovo":"Done","Zpět":"Back","Smazat":"Delete","Oblíbené":"Favorite","Méně":"Less","Více":"More","Vrátit":"Undo","Název":"Name","Gramy":"Grams","Odebrat":"Remove","Odebrat z oblíbených":"Remove from favorites","Přidat":"Add","Překročeno":"Over limit","zbývají":"left","navíc":"over","kcal snězeno":"kcal eaten","Zatím nic. Klepni na + a vyfoť jídlo.":"Nothing yet. Tap + and snap your meal.","Analyzuji fotku…":"Analyzing photo…","Analyzuji popis…":"Analyzing description…","Hledám…":"Searching…","Nic jsem nenašel. Zkus kratší nebo jiné slovo.":"Nothing found.","Čtu kód…":"Reading code…","Čtu etiketu…":"Reading label…","Kód se nepodařilo přečíst. Vyfoť ho zblízka a ostře.":"Couldn't read the code. Take a sharp close-up.","Z etikety":"From label","Zatím tu nic není. Hvězdičkou v detailu jídla si jídlo uložíš.":"None yet. Tap the star in a meal's details.","Export selhal":"Export failed","Uloženo":"Saved","Není co uložit":"Nothing to save","Analýza selhala":"Analysis failed","Nic se nepodařilo rozpoznat.":"Couldn't recognize anything.","Shoda modelů vysoká":"Model agreement: high","Shoda modelů střední":"Model agreement: medium","Shoda modelů nízká":"Model agreement: low","Jen jeden model v .env":"Only one model configured","Server neodpovídá":"Server not responding","Přihlas se":"Sign in","Server běží ve staré verzi. Zkopíruj nový main.py a restartuj.":"The server is running an old version. Copy the new main.py and restart.","Chyba požadavku":"Request error","Špatné jméno nebo heslo.":"Wrong name or password.","Toto jméno už existuje.":"This name already exists.","Jméno musí mít aspoň 3 znaky a heslo aspoň 8.":"Name needs 3+ characters and password 8+.","Soubor se nepodařilo načíst jako obrázek":"Couldn't read the file as an image","Napiš, co jsi jedl.":"Write what you ate.","Produkt není v databázi nebo nemá výživové údaje.":"Product not in database or has no nutrition data.","Open Food Facts neodpovídá":"Open Food Facts isn't responding","Neplatný čárový kód":"Invalid barcode","Něco se nepovedlo":"Something went wrong","Předběžný odhad, ověřuji dalším modelem…":"Preliminary estimate, verifying with another model…","Poznámka k jídlu (volitelné), např. zmrzlina vanilková":"Meal note (optional), e.g. vanilla ice cream","Poznámka k jídlu":"Meal note","Cukry (max)":"Sugars (max)","Voda":"Water","Dnes nejvíc přidalo":"Biggest contributors today","Posledních 7 dní":"Last 7 days","Zatím nic zapsáno.":"Nothing logged yet.","Přizpůsobíme tvé cíle":"Let's personalize your goals","Odpověz na pár otázek, spočítáme kalorie, bílkoviny, cukry i vodu. Je to jen orientační odhad, ne lékařská rada.":"Answer a few questions and we'll calculate calories, protein, sugar and water. This is a rough estimate, not medical advice.","Pohlaví":"Sex","Muž":"Male","Žena":"Female","Věk":"Age","Výška (cm)":"Height (cm)","Váha (kg)":"Weight (kg)","Aktivita":"Activity","Sedavá":"Sedentary","kancelář, málo pohybu":"office, little movement","Lehká":"Light","cvičení 1–3× týdně":"exercise 1–3×/week","Střední":"Moderate","cvičení 3–5× týdně":"exercise 3–5×/week","Vysoká":"High","cvičení 6–7× týdně nebo fyzická práce":"exercise 6–7×/week or physical job","Cíl":"Goal","Zhubnout":"Lose weight","Udržet":"Maintain","Nabrat":"Gain","Tvoje denní cíle":"Your daily goals","Uložit cíle":"Save goals","Přeskočit":"Skip","Dotazník":"Questionnaire","Doplň věk, výšku a váhu":"Fill in age, height and weight","Ukládám…":"Saving…","Tvé údaje":"Your details","Vrátit na doporučené":"Reset to recommended","Vyplň dotazník, ať se cíle přizpůsobí tobě.":"Fill in the questionnaire so the goals fit you.","Kalorie (kcal)":"Calories (kcal)","Bílkoviny (g)":"Protein (g)","Cukry – max (g)":"Sugars – max (g)","Tuky (g)":"Fats (g)","Voda (ml)":"Water (ml)","AI poskytovatelé":"AI providers","Zatím žádný. Bez klíče aplikace nepozná jídlo.":"None yet. Without a key the app can't recognize food.","Používají se klíče serveru.":"Server keys are used.","Test":"Test","Upravit":"Edit","Přidat poskytovatele":"Add provider","Upravit poskytovatele":"Edit provider","Adresa API":"API address","API klíč":"API key","Modely (oddělené čárkou)":"Models (comma-separated)","Časový limit (s)":"Timeout (s)","Uložit":"Save","Vlastní":"Custom","Vyplň název, adresu a modely.":"Fill in name, address and models.","bez klíče":"no key","beze změny":"unchanged","Výsledek testu":"Test result","Smazat poskytovatele?":"Delete provider?","Klíč se odstraní z tohoto účtu.":"The key will be removed from this account.","Zrušit":"Cancel","OK":"OK","AI klíč chybí":"AI key missing","Nemáš nastavený žádný AI klíč. Bez něj aplikace nepozná jídlo z fotky. Přidej ho v Nastavení.":"You have no AI key set. Without it the app can't recognize food from photos. Add one in Settings.","Přidat klíč":"Add key","Později":"Later","Smazat jídlo?":"Delete meal?","Toto jídlo se odstraní z deníku.":"This meal will be removed from your diary.","Co má AI opravit? Například: porce je poloviční, nebo je to ryba, ne kuře.":"What should the AI fix? E.g. the portion is half, or it's fish, not chicken.","Co opravit…":"What to fix…","Opravit":"Fix","Předchozí měsíc":"Previous month","Další měsíc":"Next month","Po":"Mo","Út":"Tu","St":"We","Čt":"Th","Pá":"Fr","So":"Sa","Ne":"Su","Věk musí být 18 až 100 let.":"Age must be 18 to 100.","Výška musí být 120 až 230 cm.":"Height must be 120 to 230 cm.","Váha musí být 30 až 250 kg.":"Weight must be 30 to 250 kg.","Příliš mnoho pokusů. Zkus to za 15 minut.":"Too many attempts. Try again in 15 minutes.","Registrace je vypnutá.":"Registration is disabled.","Denní limit analýz byl vyčerpán.":"Daily analysis limit reached.","Nemáš nastavený žádný AI klíč. Přidej ho v Nastavení.":"You have no AI key set. Add one in Settings.","Vyplň věk, výšku a váhu čísly.":"Enter age, height and weight as numbers.","Vyber úroveň aktivity.":"Choose your activity level.","Vyber cíl.":"Choose a goal.","Registrace":"Registration","Jídlo":"Meal","Klíč získáš zdarma na aistudio.google.com/api-keys":"Get a free key at aistudio.google.com/api-keys","Klíč získáš na openrouter.ai/keys. Free modely se často mění.":"Get a key at openrouter.ai/keys. Free models change often.","Klíč je GitHub token s oprávněním Models: Read.":"The key is a GitHub token with Models: Read permission.","Klíč získáš na console.mistral.ai.":"Get a key at console.mistral.ai.","Bez registrace, 2 dotazy za minutu na model.":"No sign-up, 2 requests per minute per model.","Libovolné API kompatibilní s OpenAI (adresa končí např. /v1).":"Any OpenAI-compatible API (the address usually ends with /v1).","OVHcloud (bez klíče)":"OVHcloud (no key)","Příliš velký požadavek.":"Request too large.","Úloha nenalezena":"Job not found","Poskytovatel nenalezen":"Provider not found","Vyplň název, adresu API (začíná https://) a modely.":"Fill in name, API address (starts with https://) and models.","Vyplň API klíč (u poskytovatele bez klíče napiš anonymous).":"Enter the API key (for a keyless provider type anonymous).","Google Gemini":"Google Gemini","OpenRouter":"OpenRouter","GitHub Models":"GitHub Models","Mistral":"Mistral","Žádný model neodpověděl.":"No model responded.","Dvoufázové ověření":"Two-step verification","Zapnout":"Turn on","Vypnout":"Turn off","Vypnuto. Kód z ověřovací aplikace ochrání účet, i když někdo zná heslo.":"Off. A code from an authenticator app protects your account even if someone knows your password.","Kód z ověřovací aplikace":"Code from your authenticator app","Zadej 6 číslic, nebo záložní kód.":"Enter 6 digits, or a recovery code.","Zadej kód z ověřovací aplikace.":"Enter the code from your authenticator app.","1. V ověřovací aplikaci (Google Authenticator, Aegis, Microsoft Authenticator) přidej účet ručně pomocí tohoto klíče.":"1. In an authenticator app (Google Authenticator, Aegis, Microsoft Authenticator) add an account manually using this key.","Zkopírovat klíč":"Copy key","Otevřít v aplikaci":"Open in app","2. Opiš 6místný kód, který aplikace ukazuje.":"2. Type the 6-digit code the app shows.","Kód z aplikace":"Code from the app","Ulož si těchto 8 záložních kódů na bezpečné místo, třeba do správce hesel. Každý jde použít jednou, když ztratíš telefon. Znovu se nezobrazí.":"Save these 8 recovery codes somewhere safe, such as a password manager. Each works once if you lose your phone. They will not be shown again.","Zkopírovat kódy":"Copy codes","Pro vypnutí zadej heslo a kód z aplikace nebo záložní kód.":"To turn it off, enter your password and a code from the app or a recovery code.","Heslo":"Password","Kód":"Code","Klíč zkopírován":"Key copied","Kódy zkopírovány":"Codes copied","Kopírování se nepovedlo. Označ text a zkopíruj ho ručně.":"Copy failed. Select the text and copy it manually.","Dvoufázové ověření vypnuto":"Two-step verification turned off","Kód nesedí. Zkontroluj čas v telefonu a zkus nový kód.":"The code does not match. Check the time on your phone and try a new code.","Kód nesedí. Zkus nový kód z aplikace nebo záložní kód.":"The code does not match. Try a new code from the app or a recovery code.","Heslo nebo kód nesedí.":"The password or code does not match.","Dvoufázové ověření už je zapnuté.":"Two-step verification is already on.","Nejdřív začni nastavení znovu.":"Start the setup again first.","Přihlášení":"Sign-in","Změnit":"Change","Nastavit":"Set","Heslo (zatím nenastaveno)":"Password (not set yet)","Propojit":"Link","Odpojit":"Unlink","Změnit heslo":"Change password","Nastavit heslo":"Set password","Současné heslo":"Current password","Nové heslo (aspoň 8 znaků)":"New password (at least 8 characters)","Nové heslo znovu":"Repeat new password","Uložit heslo":"Save password","Nepamatuješ si současné heslo? Potvrď změnu přes Google.":"Don't remember your current password? Confirm the change with Google.","Potvrď nastavení hesla přes Google.":"Confirm setting the password with Google.","Nová hesla se neshodují.":"The new passwords do not match.","Heslo změněno":"Password changed","Google propojen":"Google linked","Google odpojen":"Google unlinked","Propojit s Google":"Link with Google","Po propojení se budeš moci přihlásit tlačítkem Google. Heslo zůstane funkční.":"After linking you can sign in with the Google button. Your password keeps working.","Odpojit Google?":"Unlink Google?","Přihlašovat se budeš jen heslem.":"You will sign in with your password only.","nebo":"or","Zapomněl jsi heslo?":"Forgot your password?","Zapomenuté heslo":"Forgotten password","Rozumím":"Got it","Google teď není dostupný.":"Google is not available right now.","Pokud máš účet propojený s Googlem, přihlas se tlačítkem Google, v Profilu zvol Heslo → Změnit a potvrď přes Google. Jinak na počítači se serverem spusť: python reset_password.py jmeno nove-heslo":"If your account is linked with Google, sign in with the Google button, choose Password → Change in Profile and confirm with Google. Otherwise run on the computer with the server: python reset_password.py name new-password","Na počítači se serverem spusť: python reset_password.py jmeno nove-heslo":"Run on the computer with the server: python reset_password.py name new-password","Nové heslo musí mít 8 až 200 znaků.":"The new password must be 8 to 200 characters.","Současné heslo nesedí.":"The current password does not match.","Kód z aplikace nesedí.":"The code from the app does not match.","Nové heslo musí být jiné než současné.":"The new password must differ from the current one.","Účet zatím nemá heslo. Potvrď změnu přes Google.":"The account has no password yet. Confirm the change with Google.","Přihlášení přes Google se nepovedlo. Zkus to znovu.":"Google sign-in failed. Try again.","Přihlášení přes Google vypršelo. Zkus to znovu.":"Google sign-in expired. Try again.","Tento Google účet nemá povolený přístup.":"This Google account is not allowed.","Tento Google účet není propojený s žádným účtem. Přihlas se heslem a propoj ho v Profilu.":"This Google account is not linked to any account. Sign in with your password and link it in Profile.","Tento Google účet už je propojený s jiným účtem.":"This Google account is already linked to another account.","Nejdřív si nastav heslo, jinak by ses nemohl přihlásit.":"Set a password first, otherwise you could not sign in.","Tento Google účet není propojený s tvým účtem.":"This Google account is not linked to your account.","Účet není propojený s Googlem.":"The account is not linked with Google.","Přihlášení a zabezpečení":"Sign-in and security","Znovu přidat":"Add again","Oblíbená":"Favorites","Nedávná":"Recent","Recepty":"Recipes","Zatím tu nic není. Až si něco uložíš, objeví se to tady.":"Nothing here yet. Meals you save will show up here.","Předchozí den nemá žádná jídla.":"The previous day has no meals.","Přidáno":"Added","Nový recept":"New recipe","Zatím nemáš žádný recept. Popiš suroviny s množstvím a ulož je jako recept.":"You have no recipes yet. Describe the ingredients with amounts and save them as a recipe.","kcal na porci":"kcal per portion","porce":"portions","porcí":"portions","Smazat recept?":"Delete recipe?","Recept se odstraní. Už přidaná jídla zůstanou.":"The recipe will be removed. Meals already added stay.","Název receptu":"Recipe name","Počet porcí":"Number of portions","Spočítat recept":"Calculate recipe","Zadej název receptu.":"Enter a recipe name.","Recept uložen":"Recipe saved","Uložit recept":"Save recipe","Obvykle upravuješ porce:":"You usually adjust portions:","Použít moje porce":"Use my portions","Ne, díky":"No thanks","Porce upraveny podle tvých oprav":"Portions adjusted from your corrections","Naučené porce":"Learned portions","Zobrazit":"Show","Obvykle oproti AI":"Usually versus the AI","Když při ukládání jídla upravíš gramy, aplikace si to zapamatuje. Po druhé podobné úpravě ti příště nabídne tvoje porce.":"When you change grams while saving a meal, the app remembers. After a second similar change it will offer your portions next time.","Zatím nic. Uložíš-li jídlo s upravenými gramy, objeví se to tady.":"Nothing yet. Save a meal with adjusted grams and it will appear here.","Smazat vše":"Delete all","Zapomenout všechny porce?":"Forget all portions?","Aplikace začne od nuly a přestane nabízet tvoje porce.":"The app starts from zero and stops offering your portions.","Zapomenout":"Forget","Recept potřebuje aspoň jednu surovinu.":"A recipe needs at least one ingredient.","Máš už 200 receptů, nějaký smaž.":"You already have 200 recipes, delete one.","Recept nenalezen.":"Recipe not found."};
+const RX=[[/^Přidat vše \((\d+)\)$/,"Add all ($1)"],[/^Zapnuto\. Záložních kódů zbývá (\d+)\.$/,"On. Recovery codes left: $1."],[/^z (\d+) (kcal|g)$/,"of $1 $2"],[/^cíl (\d+) kcal$/,"goal $1 kcal"],[/^cíl (\d+) ml$/,"goal $1 ml"],[/^(\d+) (?:den|dny|dní) v řadě$/,"$1-day streak"],[/^(\d+)\/(\d+) z databáze$/,"$1/$2 from database"],[/^Druhý model selhal: (.*)$/,"Second model failed: $1"],[/^Žádný model neodpověděl\. (.*)$/,"No model responded. $1"],[/^QR kód obsahuje: (.*)$/,"QR code contains: $1"],[/^Databáze neodpovídají\. (.*)$/,"Databases aren't responding. $1"],[/^Etiketu se nepodařilo přečíst\. (.*)$/,"Couldn't read the label. $1"],[/^Zbývá ([\d.,]+) (kcal|g) \((\d+) %\)$/,"$1 $2 left ($3%)"],[/^Nad cílem o ([\d.,]+) (kcal|g)$/,"Over goal by $1 $2"],[/^Ø (\d+) (kcal|g) \/ den \(cíl (\d+)\)$/,"Avg $1 $2 / day (goal $3)"],[/^doporučeno (\d+)$/,"recommended $1"],[/^(\d+) let, (\d+) cm, (\d+) kg$/,"$1 years, $2 cm, $3 kg"],[/^Spočítáno z tvých údajů: (.*)$/,"Calculated from your details: $1"],[/^Energie: bílkoviny (\d+) %, sacharidy (\d+) %, tuky (\d+) %$/,"Energy: protein $1%, carbs $2%, fat $3%"],[/^(\d+\.\d) g na kg tvé váhy$/,"$1 g per kg of your body weight"],[/^Sacharidy celkem (\d+) g, z toho cukry (\d+) g\..*$/,"Total carbs $1 g, of which sugars $2 g. Total sugars include fruit and milk; WHO recommends free sugars below 10% of energy."],[/^Tuky tvoří (\d+) % energie.*$/,"Fats make up $1% of your energy (usually 20–35%)."],[/^beze změny \((.*)\)$/,"unchanged ($1)"]];
+function trOne(k){if(EN[k])return EN[k];for(const[r,o]of RX)if(r.test(k))return k.replace(r,o);return k}
+function tr(s){if(LANG!=="en"||!s)return s;const k=s.trim();if(!k)return s;const t=k.includes(" · ")&&!EN[k]?k.split(" · ").map(trOne).join(" · "):trOne(k);return t===k?s:s.replace(k,t)}
+function trNode(n){if(n.nodeType===3){const v=n.nodeValue,t=tr(v);if(t!==v)n.nodeValue=t}else if(n.nodeType===1&&!/^(SCRIPT|STYLE)$/.test(n.tagName)){["placeholder","aria-label","title"].forEach(a=>{if(n.hasAttribute(a)){const v=n.getAttribute(a),t=tr(v);if(t!==v)n.setAttribute(a,t)}});n.childNodes.forEach(trNode)}}
+if(LANG==="en"){document.documentElement.lang="en";document.title="Calories";trNode(document.body);new MutationObserver(ms=>ms.forEach(m=>{if(m.type==="childList")m.addedNodes.forEach(trNode);else trNode(m.target)})).observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:["placeholder","aria-label","title"]})}
+// ---------- téma ----------
+const THEME=()=>LS("theme","auto");
+function applyTheme(){const t=THEME(),d=t==="dark"||(t==="auto"&&matchMedia("(prefers-color-scheme:dark)").matches);document.documentElement.dataset.theme=d?"dark":"light";document.querySelector('meta[name=theme-color]').content=getComputedStyle(document.documentElement).getPropertyValue("--bg").trim()}
+matchMedia("(prefers-color-scheme:dark)").addEventListener("change",applyTheme);applyTheme();
+// ---------- toast, dialogy ----------
+let tt;function toast(m,o={}){const t=$("#toast");$("#toastT").textContent=m;$("#toastI").innerHTML=o.type==="ok"?ic("check",16):o.type==="err"?ic("alert",16):"";
+ t.setAttribute("role",o.type==="err"?"alert":"status");t.setAttribute("aria-live",o.type==="err"?"assertive":"polite");
+ const a=$("#toastA");a.classList.toggle("hidden",!o.action);if(o.action){a.textContent=o.action.label;a.onclick=()=>{t.classList.add("hidden");o.action.fn()}}
+ t.classList.remove("hidden");clearTimeout(tt);tt=setTimeout(()=>t.classList.add("hidden"),o.ms||(o.action?9000:4500))}
+function dlg(o){return new Promise(res=>{$("#dT").textContent=o.title||"";$("#dX").textContent=o.text||"";const i=$("#dI");i.classList.toggle("hidden",!o.input);i.value="";i.placeholder=o.ph||"";
+ $("#dOk").textContent=o.ok||"OK";$("#dNo").textContent=o.cancel||"Zrušit";show("#dNo",!o.noCancel);show("#dlg",true);if(o.input)setTimeout(()=>i.focus(),50);
+ const done=v=>{show("#dlg",false);$("#dOk").onclick=$("#dNo").onclick=null;res(v)};$("#dOk").onclick=()=>done(o.input?i.value.trim():true);$("#dNo").onclick=()=>done(o.input?null:false)})}
+// ---------- API ----------
+async function api(p,o={}){o.headers=Object.assign({},o.headers,{"X-Token":token});if(!navigator.onLine){toast("Nejsi online. Zkus to znovu, až se připojíš.",{type:"err"});throw new Error("offline")}let r;try{r=await fetch(p,o)}catch(e){toast("Server neodpovídá. Zkontroluj, jestli běží počítač s aplikací.",{type:"err"});throw new Error("net")}
+ if(r.status===401){showAuth();toast("Přihlášení vypršelo. Přihlas se znovu.");throw new Error("401")}
+ if(!r.ok){let m=r.statusText;try{m=(await r.json()).detail||m}catch(e){}if(typeof m!=="string")m="Chyba požadavku";
+  if(r.status===403&&m==="gate"){location.reload();throw new Error("gate")}
+  if(r.status===409&&/AI klíč/.test(m)){needProviders();throw new Error("noprov")}
+  toast(/Not Found/i.test(m)?"Server je starší než aplikace. Nahraj nový balíček a restartuj server.":m,{type:"err"});throw new Error(m)}
+ return r.json()}
+// ---------- kruhy a čísla ----------
+function mountRing(box,o){let svg=box.querySelector(".rsvg");
+ if(!svg){const r=(o.sz-o.sw)/2,c=2*Math.PI*r,h=o.sz/2,a=(cl,z)=>`<circle class="${cl}" cx="${h}" cy="${h}" r="${r}" stroke-width="${o.sw}" style="stroke:${z}" stroke-dasharray="0 ${c}"/>`;
+  box.innerHTML=`<svg class="rsvg" width="${o.sz}" height="${o.sz}" viewBox="0 0 ${o.sz} ${o.sz}" data-c="${c}" style="transform:rotate(-90deg)" aria-hidden="true"><circle cx="${h}" cy="${h}" r="${r}" fill="none" stroke-width="${o.sw}" style="stroke:var(--track)"/>${a("a1",o.col)}${a("a2",o.over)}</svg><span class="ri" style="width:${o.sz*.5}px;height:${o.sz*.5}px;background:color-mix(in srgb,${o.icoCol} 14%,var(--surface))">${ic(o.ico,o.sz*.23,o.icoCol)}</span>`;svg=box.querySelector(".rsvg")}
+ const c=+svg.dataset.c,f1=Math.min(o.fr,1),f2=Math.min(Math.max(o.fr-1,0),1);
+ requestAnimationFrame(()=>requestAnimationFrame(()=>{svg.querySelector(".a1").style.strokeDasharray=`${f1*c} ${c}`;svg.querySelector(".a2").style.strokeDasharray=`${f2*c} ${c}`}))}
+function countTo(el,to,fmt=R){const from=+el.dataset.v||0;el.dataset.v=to;cancelAnimationFrame(el._r);if(from===to||noAnim()){el.textContent=fmt(to);return}
+ const t0=performance.now(),step=t=>{const p=Math.min((t-t0)/900,1);el.textContent=fmt(from+(to-from)*(1-Math.pow(1-p,4)));if(p<1)el._r=requestAnimationFrame(step)};el._r=requestAnimationFrame(step)}
+// ---------- domů ----------
+function paintDays(){const t=iso(new Date()),y=iso(new Date(Date.now()-864e5));$$(".dtab[data-d]").forEach(b=>b.classList.toggle("on",b.dataset.d===(S.day===t?"0":S.day===y?"1":"x")));
+ const cu=$("#dcustom"),c=S.day!==t&&S.day!==y;cu.classList.toggle("hidden",!c);cu.classList.toggle("on",c);if(c)cu.textContent=new Date(S.day+"T12:00").toLocaleDateString(LOC(),{day:"numeric",month:"numeric"})}
+$$(".dtab[data-d]").forEach(b=>b.onclick=()=>{S.day=iso(new Date(Date.now()-(+b.dataset.d)*864e5));loadDay()});
+$("#dcal").onclick=()=>openCal();$("#dcustom").onclick=()=>openCal();
+let CM=new Date();
+function openCal(){CM=new Date(S.day+"T12:00");CM.setDate(1);drawCal();show("#cal",true)}
+function drawCal(){const y=CM.getFullYear(),m=CM.getMonth(),first=(new Date(y,m,1).getDay()+6)%7,n=new Date(y,m+1,0).getDate(),today=iso(new Date());
+ $("#calT").textContent=CM.toLocaleDateString(LOC(),{month:"long",year:"numeric"});let h="";for(let i=0;i<first;i++)h+="<span></span>";
+ for(let d=1;d<=n;d++){const k=iso(new Date(y,m,d,12));h+=`<button class="cd${k===S.day?" sel":""}${k===today?" td":""}" data-k="${k}">${d}</button>`}
+ $("#calG").innerHTML=h;$$("#calG .cd").forEach(b=>b.onclick=()=>{S.day=b.dataset.k;show("#cal",false);loadDay()})}
+$("#calP").onclick=()=>{CM.setMonth(CM.getMonth()-1);drawCal()};$("#calN").onclick=()=>{CM.setMonth(CM.getMonth()+1);drawCal()};
+$("#cal").onclick=e=>{if(e.target.id==="cal")show("#cal",false)};
+const SKEL=()=>`<div class="meal sk"><div class="skb" style="width:56px;height:56px;border-radius:var(--r-s)"></div><div class="info"><div class="skb" style="width:60%;height:14px"></div><div class="skb" style="width:40%;height:12px;margin-top:10px"></div></div><div class="rt"><div class="skb" style="width:54px;height:14px"></div></div></div>`.repeat(2);
+const errCard=()=>`<div class="empty"><div class="eic err">${ic("alert",28,"currentColor")}</div><b>Nepodařilo se načíst den</b><p>Zkontroluj připojení a zkus to znovu.</p><button class="btn sm" id="retryDay">Zkusit znovu</button></div>`;
+const emptyCard=()=>S.day===iso(new Date())?`<div class="empty"><div class="eic">${ic("cam",28,"currentColor")}</div><b>Zatím nic zapsáno</b><p>Vyfoť první jídlo a spočítám kalorie a živiny.</p><button class="btn sm" id="emptyAdd">Přidat jídlo</button></div>`:`<div class="empty"><b>V tento den nic nezapsáno</b><p>Jídla přidáš na úvodní obrazovce pro dnešek.</p></div>`;
+function paintState(){document.body.classList.toggle("loading",!S.loaded||!!S.loadErr)}
+async function loadDay(){paintDays();try{const m=await api("/api/meals?day="+S.day);S.meals=m.items;S.loadErr=false;S.loaded=true}catch(e){S.loadErr=true;S.meals=[]}renderHome();if(!S.loadErr){loadWater().catch(()=>{});streak().catch(()=>{})}}
+function sums(){return S.meals.reduce((a,m)=>({k:a.k+m.kcal,p:a.p+m.protein,c:a.c+(m.carbs||0),s:a.s+(m.sugar||0),f:a.f+m.fat,fi:a.fi+(m.fiber||0),sat:a.sat+(m.satfat||0),sa:a.sa+(m.salt||0)}),{k:0,p:0,c:0,s:0,f:0,fi:0,sat:0,sa:0})}
+function renderHome(){paintState();const t=S.set,e=sums(),over=e.k>t.kcal;
+ $("#hero").classList.toggle("over",over);show("#ob",over);countTo($("#rem"),e.k);
+ $("#remLbl").innerHTML=`<div>kcal snězeno</div><div class="sub">cíl ${t.kcal} kcal</div>`;
+ mountRing($("#kring"),{sz:150,sw:24,fr:e.k/t.kcal,col:"var(--ink)",ico:"flame",icoCol:"var(--carb)",over:"var(--danger)"});
+ [["p",e.p,t.protein,"Bílkoviny","zap","var(--protein)"],["s",e.s,t.sugar,"Cukry","cube","var(--carb)"],["f",e.f,t.fat,"Tuky","drop","var(--fat)"]].forEach(([k,v,g,n,i,col])=>{
+  const card=$(`.mc[data-k=${k}]`);card.classList.toggle("over",v>g&&k==="s");countTo(card.querySelector(".n"),v,x=>R(x)+" g");
+  card.querySelector(".ml").innerHTML=`<span>${n}</span><div class="ms">z ${g} g</div>${v>g&&k==="s"?'<div class="ms bad">Nad limitem</div>':""}`;
+  mountRing(card.querySelector(".ringbox"),{sz:92,sw:14,fr:v/g,col,ico:i,icoCol:col,over:`color-mix(in srgb,${col} 55%,black)`})});
+ const stM=S.loadErr?"err":!S.loaded?"sk":S.meals.length?"rows":"empty";$("#meals").className=stM==="rows"||stM==="sk"?"card list":"card";let idx=0;$("#meals").innerHTML=stM==="sk"?SKEL():stM==="err"?errCard():stM==="rows"?S.meals.map(m=>{const nw=!S.seen.has(m.id);S.seen.add(m.id);return `<div class="meal${nw?" new":""}" style="--i:${nw?idx++:0}" data-id="${m.id}">${m.thumb?`<img src="${m.thumb}" alt="">`:`<div class="ph"></div>`}<div class="info"><span class="nm">${esc(m.name)}</span><div class="mm"><span style="color:var(--protein-t)">${ic("zap",14)}${R(m.protein)} g</span><span style="color:var(--carb-t)">${ic("cube",14)}${R(m.sugar||0)} g</span><span style="color:var(--fat-t)">${ic("drop",14)}${R(m.fat)} g</span></div></div><div class="rt"><div class="kc">${R(m.kcal)} kcal</div><div class="tm">${esc(m.ts||"")}</div></div></div>`}).join(""):emptyCard();
+ {const b=$("#emptyAdd");if(b)b.onclick=()=>go(1);const r=$("#retryDay");if(r)r.onclick=()=>init()}
+ $$("#meals .meal").forEach(c=>c.onclick=()=>openSaved(S.meals.find(m=>m.id==c.dataset.id)));
+ if(S.flash){S.flash=false;const f=$("#meals .meal");if(f)f.classList.add("flash")}}
+function paintWater(){countTo($("#wMl"),S.water);$("#wGoal").textContent="/ "+S.set.water+" ml";const f=$("#wFill");f.style.width=Math.min(100,S.water/S.set.water*100)+"%";f.classList.toggle("full",S.water>=S.set.water);$("#wAdd").textContent="+"+S.set.glass}
+async function loadWater(){S.water=(await api("/api/water?day="+S.day)).ml;paintWater()}
+async function addWater(ml){buzz();S.water=(await api("/api/water",J("POST",{day:S.day,ml}))).ml;paintWater()}
+$("#wAdd").onclick=()=>addWater(S.set.glass);$("#wUndo").onclick=()=>addWater(-S.set.glass);
+async function streak(){const e=new Date(),b=new Date();b.setDate(e.getDate()-90);const {days}=await api(`/api/days?start=${iso(b)}&end=${iso(e)}`);
+ let n=0,d=new Date();if(!days[iso(d)])d.setDate(d.getDate()-1);while(days[iso(d)]){n++;d.setDate(d.getDate()-1)}
+ const el=$("#streak"),h=n?`<svg class="flame" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c1 4 5 6 5 11a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-4-1-6 1-10z" fill="var(--carb)"/></svg>${n}`:"";if(el.dataset.n!=n){el.dataset.n=n;el.innerHTML=h}}
+// ---------- stránky ----------
+const PG={i:0},pages=$$(".page");
+function go(i){const n=Math.max(0,Math.min(2,i)),ch=n!==PG.i;PG.i=n;pages.forEach((p,k)=>p.classList.toggle("active",k===n));$$("#nav .tab").forEach(b=>b.classList.toggle("on",+b.dataset.p===n));$("#fab").classList.toggle("on",n===1);
+ if(ch){const pg=pages[n];pg.classList.remove("in");void pg.offsetWidth;pg.classList.add("in");buzz(6);if(n===2)loadProfile()}}
+$$("#nav .tab").forEach(b=>b.onclick=()=>go(+b.dataset.p));
+$("#fab").onclick=()=>{buzz();if(PG.i!==1)go(1);else show("#addMenu",true)};
+// ---------- přidání jídla ----------
+$$("[data-t]").forEach(b=>b.onclick=()=>{buzz(8);$("#"+b.dataset.t).click()});
+$("#addMenu").onclick=e=>{if(e.target.id==="addMenu")show("#addMenu",false)};
+$("#bCam").onclick=()=>{show("#addMenu",false);$("#fileCam").click()};
+$("#bGal").onclick=()=>{show("#addMenu",false);$("#fileGal").click()};
+["#fileCam","#fileGal"].forEach(s=>$(s).onchange=e=>{const f=e.target.files[0];e.target.value="";if(!f)return;
+ openDet({id:null,ts:nowT(),photo:f,photoUrl:URL.createObjectURL(f),items:[],name:"",nameEdited:false,health:0,note:"",mult:1});runAI("")});
+function openSaved(m){let it=[];try{it=JSON.parse(m.items||"[]")}catch(e){}openDet({id:m.id,ts:m.ts,thumb:m.thumb,items:it,name:m.name,nameEdited:true,health:m.health||0,note:"",mult:1,fav:!!m.fav})}
+function openDet(d){d.extra=d.extra||[];S.det=d;$("#dSt").textContent="";$("#dPhoto").classList.remove("scan");openSheet();renderDet()}
+function shortName(items){if(!items.length)return"";const s=[...items].sort((a,b)=>calc(b).k-calc(a).k).map(i=>String(i.name).trim()),cut=(t,n)=>t.length>n?t.slice(0,n-1).trimEnd()+"…":t;
+ if(s.length===1)return cut(s[0],30);if(s.length===2){const j=s[0]+" + "+s[1];return j.length<=30?j:cut(s[0],18)+" + "+cut(s[1],9)}return cut(s[0],16)+" + "+cut(s[1],10)+" +"+(s.length-2)}
+function setPhoto(src){const u=src?`url("${src}")`:"none";$("#dPimg").style.backgroundImage=u;$("#dBg").style.backgroundImage=u;$("#dPhoto").classList.toggle("nophoto",!src)}
+// ---------- detail jako přetahovatelný panel (pružina) ----------
+const SH={y:0,ey:64,py:420,h:800,spr:null,open:false,closing:false,opener:null,restore:null};let closeTO;
+const clampN=(v,a,b)=>Math.max(a,Math.min(b,v));
+function shMeasure(){const h=$("#dCol").clientHeight||innerHeight,sa=parseFloat(getComputedStyle($("#dProbe")).paddingTop)||0;
+ SH.h=h;SH.ey=Math.round(Math.max(64+sa,h*.08));SH.py=Math.round(Math.max(SH.ey+150,Math.min(h*.47,h-340)));
+ $("#dCol").style.setProperty("--ey",SH.ey+"px");$("#dPhoto").style.height=(SH.py+48)+"px"}
+function shSet(y){SH.y=y;const b=$("#dBody");b.classList.toggle("peek",y>SH.ey+2);b.style.transform=`translateY(${y-SH.ey}px)`;$("#dGrab").setAttribute("aria-expanded",String(y<=SH.ey+2))}
+function dragFx(y){const c=clampN((y-SH.py)/(SH.h-SH.py),0,1),P=$("#dPhoto"),B=$("#dBar"),D=$("#detail");
+ if(c>0){P.style.opacity=String(1-c*.9);P.style.transform=`scale(${1+c*.04})`;D.style.background=`rgba(0,0,0,${.35*(1-c)})`;B.style.transform=`translateY(${c*130}%)`}
+ else{P.style.opacity="";P.style.transform="";D.style.background="";B.style.transform=""}}
+function resetFx(){["#dPhoto","#dBar"].forEach(s=>{$(s).style.opacity="";$(s).style.transform=""});$("#detail").style.background=""}
+function shTo(target,v0,after,fast){SH.spr&&SH.spr.stop();SH.spr=null;
+ if(noAnim()){shSet(target);dragFx(target);after&&after();return}
+ SH.spr=Motion.spring({from:SH.y,to:target,v:(v0||0)*1000,response:.4,damping:Math.abs(v0||0)>.5?.85:1,eps:fast?2:.4,veps:fast?90:8,onUpdate:y=>{shSet(y);dragFx(y)},onEnd:()=>{SH.spr=null;after&&after()}})}
+function openSheet(){const D=$("#detail");SH.spr&&SH.spr.stop();SH.spr=null;SH.closing=false;D.classList.remove("open","drag");resetFx();
+ if(!SH.open){SH.opener=document.activeElement;SH.restore=inertOthers(D);SH.open=true}
+ show("#detail",true);shMeasure();shSet(SH.h);$("#dScroll").scrollTop=0;void D.offsetWidth;D.classList.add("open");shTo(SH.py,0);
+ try{$("#dGrab").focus({preventScroll:true})}catch(e){}}
+function closeDet(v0){const D=$("#detail");if(D.classList.contains("hidden")||SH.closing)return;SH.closing=true;D.classList.add("drag");
+ shTo(SH.h,v0||0,()=>{show("#detail",false);D.classList.remove("open","drag");resetFx();SH.open=false;SH.closing=false;SH.restore&&SH.restore();SH.restore=null;
+  const o=SH.opener,a=document.activeElement;SH.opener=null;if(o&&o.isConnected&&o.focus&&!o.closest("[inert]")&&($("#detail").contains(a)||a===document.body)){try{o.focus({preventScroll:true})}catch(e){}}},true)}
+(()=>{const D=$("#detail"),sc=$("#dScroll"),gr=$("#dGrab");let g=null;
+ const begin=(cy,grab)=>{SH.spr&&SH.spr.stop();SH.spr=null;SH.closing=false;g={cy0:cy,y0:SH.y,hist:[[performance.now(),cy]],on:!!grab,moved:false};if(grab)D.classList.add("drag")};
+ const mv=(cy,ev)=>{if(!g)return;
+  if(!g.on){const dy=cy-g.cy0;if(Math.abs(dy)<8)return;
+   if(SH.y>SH.ey+2||(sc.scrollTop<=0&&dy>0)){g.on=true;g.cy0=cy;g.y0=SH.y;g.hist=[[performance.now(),cy]];SH.spr&&SH.spr.stop();SH.spr=null;SH.closing=false;D.classList.add("drag")}else{g=null;return}}
+  if(Math.abs(cy-g.cy0)>4)g.moved=true;g.hist.push([performance.now(),cy]);
+  let y=g.y0+(cy-g.cy0);if(y<SH.ey)y=SH.ey-rubber(SH.ey-y,90);y=Math.min(y,SH.h);shSet(y);dragFx(y);if(ev&&ev.cancelable)ev.preventDefault()};
+ const end=()=>{D.classList.remove("drag");if(!g||!g.on){g=null;return}
+  const y=Math.max(SH.y,SH.ey),v=velocity(g.hist),moved=g.moved;g=null;
+  if(!moved){shTo(y>SH.ey+2?SH.ey:SH.py,0);return}
+  const dest=y+v*499;let tg;
+  if(y>SH.py+8){if(v>.11||dest>SH.py+(SH.h-SH.py)*.5)tg="close";else tg=(v<-.11&&dest<(SH.ey+SH.py)/2)?SH.ey:SH.py}
+  else if(v>.11)tg=SH.py;else if(v<-.11)tg=SH.ey;else tg=y<(SH.ey+SH.py)/2?SH.ey:SH.py;
+  if(tg==="close")closeDet(v);else shTo(tg,v)};
+ gr.addEventListener("pointerdown",e=>{if(!SH.open)return;try{gr.setPointerCapture(e.pointerId)}catch(_){}begin(e.clientY,true)});
+ gr.addEventListener("pointermove",e=>mv(e.clientY,e));
+ ["pointerup","pointercancel"].forEach(t=>gr.addEventListener(t,end));
+ gr.addEventListener("keydown",e=>{if(e.key==="ArrowUp"){shTo(SH.ey,0);e.preventDefault()}else if(e.key==="ArrowDown"){shTo(SH.py,0);e.preventDefault()}else if(e.key==="Enter"||e.key===" "){shTo(SH.y>SH.ey+2?SH.ey:SH.py,0);e.preventDefault()}});
+ sc.addEventListener("touchstart",e=>begin(e.touches[0].clientY,false),{passive:true});
+ sc.addEventListener("touchmove",e=>mv(e.touches[0].clientY,e),{passive:false});
+ ["touchend","touchcancel"].forEach(t=>sc.addEventListener(t,end));
+ $("#dBody").addEventListener("wheel",e=>{if(SH.y>SH.ey+2){e.preventDefault();if(e.deltaY>0)shTo(SH.ey,0)}},{passive:false});
+ addEventListener("resize",()=>{if(!D.classList.contains("hidden")&&!SH.closing){const was=SH.y>SH.ey+2;shMeasure();shSet(was?SH.py:SH.ey);dragFx(SH.y)}})})();
+// ---------- doplňující fotky ----------
+function aiErr(m){const alt=["Popsat textem",()=>{closeDet();show("#txt",true)}],retry=["Zkusit znovu",()=>runAI("")];m=String(m||"");
+ if(/limit/i.test(m))return{t:"Denní limit analýz je vyčerpán",b:"Zítra to zkus znovu, nebo přidej vlastní AI klíč v Profilu.",a:[["Otevřít Profil",()=>{closeDet();go(2)}],alt]};
+ if(/^(net|offline)$|Server neodpovídá|Failed to fetch|NetworkError|Load failed/i.test(m))return{t:"Analýza se nespojila",b:"Zkontroluj připojení a zkus to znovu.",a:[retry,alt]};
+ if(/neodpověděl|timeout|časový limit/i.test(m))return{t:"AI neodpověděla",b:"Zkus to znovu za chvíli, případně vyfoť jídlo při lepším světle nebo ho popiš textem.",a:[retry,alt]};
+ return{t:"AI jídlo nepoznala",b:"Zkus to znovu, vyfoť jídlo z jiného úhlu nebo při lepším světle, případně ho popiš textem.",a:[retry,alt]}}
+function showErr(d,m){const e=aiErr(m);d.err=e;$("#dErrIc").innerHTML=ic("alert",20,"var(--danger-t)");$("#dErrT").textContent=e.t;$("#dErrB").textContent=e.b;
+ [["#eRetry",e.a[0]],["#eAlt",e.a[1]]].forEach(([s,a])=>{const b=$(s);b.classList.toggle("hidden",!a);if(a){b.textContent=a[0];b.onclick=()=>a[1]()}});show("#dErr",true);$("#dSt").textContent="";renderMore()}
+function renderMore(){const d=S.det;if(!d)return;const on=!!d.photo&&!d.busy&&!d.err;show("#dMore",on);if(!on)return;const nm=!!d.needMore,ex=d.extra||[];
+ $("#dMore").classList.toggle("warn",nm);$("#dMoreT").textContent=nm?d.needMore:"Chceš přesnější výsledek? Přidej fotku ingrediencí nebo jiného úhlu.";
+ $("#dMoreIc").innerHTML=ic(nm?"alert":"spark",20,nm?"var(--carb)":"var(--text-2)");
+ $("#dExtra").innerHTML=ex.map((f,i)=>`<div class="xt"><img src="${f._u||(f._u=URL.createObjectURL(f))}" alt=""><button data-x="${i}" aria-label="Odebrat">${ic("x",14)}</button></div>`).join("");
+ $$("#dExtra button").forEach(b=>b.onclick=()=>{ex.splice(+b.dataset.x,1);renderMore()});
+ show("#mRun",ex.length>0&&!d.busy);$("#mCam").disabled=$("#mGal").disabled=!!d.busy||ex.length>=4}
+$("#mCam").onclick=()=>$("#fileX1").click();$("#mGal").onclick=()=>$("#fileX2").click();
+["#fileX1","#fileX2"].forEach(s=>$(s).onchange=e=>{const d=S.det;const fs=[...e.target.files];e.target.value="";if(!d)return;d.extra=d.extra||[];fs.forEach(f=>{if(d.extra.length<4)d.extra.push(f)});renderMore();buzz(8)});
+$("#mRun").onclick=()=>{const d=S.det;if(d&&d.photo&&!d.busy)runAI("")};
+function modelStatus(r){if(!r.items.length)return "Nic se nepodařilo rozpoznat.";if(r.pending>0)return "Předběžný odhad, ověřuji dalším modelem…";
+ const sp=r.spread,lv=sp==null?(r.configured<2?"Jen jeden model v .env":"Druhý model selhal: "+((r.failed||[])[0]||"").slice(0,240)):"Shoda modelů "+(sp<.15?"vysoká":sp<.3?"střední":"nízká");
+ return lv+(r.estimates.length>1?` · ${Math.min(...r.estimates)}–${Math.max(...r.estimates)} kcal`:"")+(r.verified?` · ${r.verified}/${r.items.length} z databáze`:"")}
+async function runAI(hint){const d=S.det;d.dirty=false;d.busy=true;d.needMore="";d.err=null;show("#dErr",false);renderMore();$("#dSt").innerHTML='<span class="spin"></span>Analyzuji fotku…';$("#dDone").disabled=true;$("#dPhoto").classList.add("scan");
+ try{const fd=new FormData();fd.append("photo",d.photo);(d.extra||[]).forEach(f=>fd.append("extra",f));fd.append("lang",LANG);const h=[hint,$("#preHint").value.trim()].filter(Boolean).join("; ");if(h)fd.append("hint",h);$("#preHint").value="";
+  const {job}=await api("/api/analyze",{method:"POST",body:fd});await poll(job,d)}catch(e){d.busy=false;$("#dPhoto").classList.remove("scan");if(!["noprov","401","gate"].includes(e.message))showErr(d,e.message==="offline"?"net":e.message);renderDet()}}
+async function poll(job,d){let v=-1;
+ for(let i=0;i<220;i++){const j=await api("/api/job/"+job);if(S.det!==d)return;
+  if(j.result&&j.v!==v){v=j.v;const r=j.result;
+   if(r.items.length&&!d.dirty){Object.assign(d,{items:r.items,thumb:r.thumb||d.thumb,health:r.health||0,note:r.note||"",mult:1,nameEdited:!!d.recipe,needMore:r.need_more||""});d.ai=r.items.map(i=>({name:i.name,grams:i.grams}));$("#dPhoto").classList.remove("scan");renderDet()}
+   const st=$("#dSt");st.innerHTML=j.done?"":'<span class="spin"></span>';st.append(document.createTextNode(modelStatus(r)))}
+  if(j.done){$("#dPhoto").classList.remove("scan");d.busy=false;if(j.error)showErr(d,j.error);else suggestCorr(d);if(!d.items.length&&d.photo&&!d.needMore&&!j.error)d.needMore="Na fotce jsem jídlo nepoznal. Zkus jiný úhel nebo vyfoť jednotlivé ingredience.";renderDet();return}
+  await new Promise(r=>setTimeout(r,1200))}
+ d.busy=false;$("#dPhoto").classList.remove("scan");showErr(d,"net");renderDet()}
+const calc=i=>{const g=i.grams/100;return{k:i.kcal_per_100g*g,p:i.protein_per_100g*g,c:(i.carbs_per_100g||0)*g,s:(i.sugar_per_100g||0)*g,f:i.fat_per_100g*g,fi:(i.fiber_per_100g||0)*g,sat:(i.satfat_per_100g||0)*g,sa:(i.salt_per_100g||0)*g}};
+function tot(){const d=S.det,m=d.mult,t=d.items.reduce((a,i)=>{const c=calc(i);return{k:a.k+c.k*m,p:a.p+c.p*m,c:a.c+c.c*m,s:a.s+c.s*m,f:a.f+c.f*m,fi:a.fi+c.fi*m,sat:a.sat+c.sat*m,sa:a.sa+c.sa*m}},{k:0,p:0,c:0,s:0,f:0,fi:0,sat:0,sa:0});S.tot=t;
+ countTo($("#dK"),t.k);
+ $("#dM").innerHTML=[["Bílkoviny",t.p,"var(--protein)","zap"],["Cukry",t.s,"var(--carb)","cube"],["Tuky",t.f,"var(--fat)","drop"]].map(([n,v,c,i])=>`<div class="col"><span style="color:${c}">${ic(i,15)}</span> <span class="muted">${n}</span><b>${R(v)} g</b></div>`).join("");
+ $("#dM2").innerHTML=[["Sacharidy",t.c],["Vláknina",t.fi],["Nasycené",t.sat],["Sůl",t.sa]].map(([n,v])=>`<div class="col"><span class="muted">${n}</span><b>${fmt1(v)} g</b></div>`).join("");
+ if(d.recipe){const q=Math.max(1,d.portions);$("#dNote").textContent=`Na jednu porci z ${q}: ${R(t.k/q)} kcal, bílkoviny ${R(t.p/q)} g, cukry ${R(t.s/q)} g, tuky ${R(t.f/q)} g.`}
+const h=d.health;$("#hsV").textContent=h?R(h)+"/10":"–";$("#hsB").style.width=h*10+"%";$("#hsB").style.background=h>=7?"var(--ok)":h>=4?"var(--carb)":"var(--danger)"}
+function renderDet(){const d=S.det,src=d.photoUrl||d.thumb;setPhoto(src);
+ $("#dTime").textContent=d.ts||"--:--";$("#mVal").textContent=d.recipe?d.portions:d.mult;show("#dDel",!!d.id);show("#dFav",!d.recipe);show("#dTime",!d.recipe);show("#dFix",!!d.photo);$("#dNote").textContent=d.note;
+ $("#dFav").innerHTML=ic("star",24);$("#dFav").classList.toggle("on",!!d.fav);
+ $("#dName").value=d.nameEdited?d.name:shortName(d.items);
+ const box=$("#rows");box.innerHTML="";d.items.forEach((it,i)=>{const r=document.createElement("div");r.className="it";
+  r.innerHTML=`<div><input value="${esc(it.name)}" aria-label="Název">${it.src?`<div class="srcb">✓ ${esc(it.src)}</div>`:""}</div><input inputmode="decimal" value="${R(it.grams)}" aria-label="Gramy"><span class="k"></span><button aria-label="Odebrat">${ic("x",16)}</button>`;
+  const [n,g]=r.querySelectorAll("input"),k=r.querySelector(".k"),up=()=>{k.textContent=R(calc(it).k*d.mult);tot()};
+  n.oninput=()=>{it.name=n.value;d.dirty=true};g.oninput=()=>{it.grams=parseFloat(String(g.value).replace(",","."))||0;d.dirty=true;up()};r.querySelector("button").onclick=()=>{d.items.splice(i,1);d.dirty=true;renderDet()};box.appendChild(r);k.textContent=R(calc(it).k*d.mult)});
+ $("#dDone").disabled=false;$("#dDone").textContent=d.recipe?"Uložit recept":d.id?"Uložit změny":"Uložit jídlo";renderMore();renderSug();tot()}
+$("#mMinus").onclick=()=>{const d=S.det;if(d.recipe)d.portions=Math.max(1,d.portions-1);else d.mult=Math.max(.5,d.mult-.5);d.dirty=true;renderDet()};
+$("#mPlus").onclick=()=>{const d=S.det;if(d.recipe)d.portions=Math.min(100,d.portions+1);else d.mult+=.5;d.dirty=true;renderDet()};
+$("#dName").oninput=e=>{S.det.name=e.target.value;S.det.nameEdited=true;S.det.dirty=true};
+$("#dBack").onclick=closeDet;
+$("#dDel").onclick=async()=>{if(!await dlg({title:"Smazat jídlo?",text:"Toto jídlo se odstraní z deníku.",ok:"Smazat"}))return;await api("/api/meals/"+S.det.id,{method:"DELETE"});buzz(12);toast("Jídlo smazáno",{type:"ok"});closeDet();loadDay()};
+$("#dFix").onclick=async()=>{const h=await dlg({title:"Opravit výsledek",text:"Co má AI opravit? Například: porce je poloviční, nebo je to ryba, ne kuře.",input:true,ph:"Co opravit…",ok:"Opravit"});if(h)runAI(h)};
+$("#dDone").onclick=async()=>{const d=S.det,t=S.tot;if(!d.items.length){toast("Přidej aspoň jednu surovinu.",{type:"err"});return}
+if(d.recipe){const nm=$("#dName").value.trim();if(!nm){toast("Zadej název receptu.",{type:"err"});return}
+try{await api("/api/recipes",J("POST",{name:nm,portions:d.portions,items:d.items}))}catch(e){return}
+buzz(18);toast("Recept uložen",{type:"ok"});closeDet();show("#favs",true);raLoad("rcp");return}
+if(!d.id&&d.ai){const out=[];d.items.forEach(i=>{const a=d.ai.find(x=>normK(x.name)===normK(i.name));if(a&&a.grams>0&&i.grams>0&&Math.abs(i.grams/a.grams-1)>=.08)out.push({name:i.name,ai:a.grams,user:i.grams})});
+if(out.length)api("/api/corrections",J("POST",{items:out})).then(loadCorr).catch(()=>{})}
+ const body={day:S.day,ts:d.ts||null,name:$("#dName").value||"Jídlo",kcal:t.k,protein:t.p,carbs:t.c,sugar:t.s,fat:t.f,fiber:t.fi,satfat:t.sat,salt:t.sa,items:d.items.map(i=>({...i,grams:i.grams*d.mult})),thumb:d.thumb||null,health:d.health,fav:d.fav?1:0};
+ try{await api(d.id?"/api/meals/"+d.id:"/api/meals",J(d.id?"PUT":"POST",body))}catch(e){return}
+ buzz(18);toast("Jídlo uloženo",{type:"ok"});closeDet();go(0);$("#v-home").scrollTop=0;S.flash=true;loadDay()};
+$("#dFav").onclick=()=>{S.det.fav=!S.det.fav;$("#dFav").innerHTML=ic("star",24);$("#dFav").classList.toggle("on",!!S.det.fav);buzz(8)};
+// vlastní výběr času
+const TP={h:12,m:0};
+function openTime(){const [h,m]=(S.det.ts||nowT()).split(":").map(Number);TP.h=h||0;TP.m=m||0;
+ $("#tpH").innerHTML=Array.from({length:24},(_,i)=>`<button class="ti" data-v="${i}">${String(i).padStart(2,"0")}</button>`).join("");
+ $("#tpM").innerHTML=Array.from({length:60},(_,i)=>`<button class="ti" data-v="${i}">${String(i).padStart(2,"0")}</button>`).join("");
+ const mark=()=>{$$("#tpH .ti").forEach(b=>b.classList.toggle("sel",+b.dataset.v===TP.h));$$("#tpM .ti").forEach(b=>b.classList.toggle("sel",+b.dataset.v===TP.m))};
+ $$("#tpH .ti").forEach(b=>b.onclick=()=>{TP.h=+b.dataset.v;mark();buzz(5)});$$("#tpM .ti").forEach(b=>b.onclick=()=>{TP.m=+b.dataset.v;mark();buzz(5)});
+ mark();show("#tp",true);setTimeout(()=>$$("#tp .sel").forEach(e=>e.scrollIntoView({block:"center"})),40)}
+$("#dTime").onclick=openTime;
+$("#tpOk").onclick=()=>{S.det.ts=String(TP.h).padStart(2,"0")+":"+String(TP.m).padStart(2,"0");$("#dTime").textContent=S.det.ts;show("#tp",false)};
+$("#tp").onclick=e=>{if(e.target.id==="tp")show("#tp",false)};
+// ---------- kódy, databáze, text, etiketa, oblíbená ----------
+async function decodeImage(f){
+ if("BarcodeDetector" in window){try{const r=await new BarcodeDetector().detect(await createImageBitmap(f));if(r.length)return r[0].rawValue}catch(e){}}
+ if(window.ZXing){const u=URL.createObjectURL(f);try{return (await new ZXing.BrowserMultiFormatReader().decodeFromImageUrl(u)).getText()}catch(e){}}
+ return null}
+function openFood(item,thumb,note){show("#srch",false);openDet({id:null,ts:nowT(),photo:null,thumb:thumb||null,items:[item],name:item.name,nameEdited:true,health:0,note:note||"",mult:1})}
+$("#bBar").onclick=()=>{show("#addMenu",false);$("#fileBar").click()};
+$("#bSrch").onclick=()=>{show("#addMenu",false);show("#srch",true);$("#q").focus()};
+$("#srch").onclick=e=>{if(e.target.id==="srch")show("#srch",false)};
+$("#fileBar").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;toast("Čtu kód…");
+ const t=await decodeImage(f);if(!t){toast("Kód se nepodařilo přečíst. Vyfoť ho zblízka a ostře.");return}
+ const m=t.match(/\d{8,14}/);if(!m){toast("QR kód obsahuje: "+t.slice(0,100));return}
+ try{const r=await api("/api/barcode/"+m[0]);openFood(r.item,r.thumb,r.item.brand)}catch(e){}};
+async function doSearch(){const q=$("#q").value.trim();if(q.length<2)return;$("#qr").innerHTML='<p class="muted"><span class="spin"></span>Hledám…</p>';
+ try{const d=await api("/api/search?q="+encodeURIComponent(q));
+  $("#qr").innerHTML=d.results.length?d.results.map((x,i)=>`<div class="sr" data-i="${i}"><div><div class="nm">${esc(x.name)}</div><div class="muted">${esc(x.brand||"")} · ${x.source}</div></div><b>${R(x.kcal_per_100g)}<small class="muted"> kcal/100 g</small></b></div>`).join(""):'<p class="muted">Nic jsem nenašel. Zkus kratší nebo jiné slovo.</p>';
+  $$("#qr .sr").forEach(c=>c.onclick=()=>{const x=d.results[c.dataset.i];openFood(x,null,x.source)})}catch(e){$("#qr").innerHTML=""}}
+$("#qgo").onclick=doSearch;$("#q").onkeydown=e=>{if(e.key==="Enter")doSearch()};
+$("#bTxt").onclick=()=>{show("#addMenu",false);txReset();show("#txt",true);$("#tx").focus()};
+$("#txt").onclick=e=>{if(e.target.id==="txt"){show("#txt",false);txReset()}};
+$("#txGo").onclick=()=>{const t=$("#tx").value.trim();if(t.length<3)return;const rn=$("#rcName").value.trim();
+if(RC.on&&!rn){toast("Zadej název receptu.",{type:"err"});$("#rcName").focus();return}
+const rc=RC.on?{recipe:true,portions:RC.p,name:rn,nameEdited:true}:{};show("#txt",false);$("#tx").value="";txReset();
+ openDet({id:null,ts:nowT(),photo:null,thumb:null,items:[],name:"",nameEdited:false,health:0,note:"",mult:1,...rc});$("#dSt").innerHTML='<span class="spin"></span>Analyzuji popis…';$("#dDone").disabled=true;
+ const d=S.det;d.dirty=false;api("/api/analyze_text",J("POST",{text:t,lang:LANG})).then(({job})=>poll(job,d)).catch(()=>{$("#dSt").textContent="Analýza selhala";renderDet()})};
+$("#bLab").onclick=()=>{show("#addMenu",false);$("#fileLab").click()};
+$("#fileLab").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;toast("Čtu etiketu…");
+ try{const fd=new FormData();fd.append("photo",f);const r=await api("/api/analyze_label",{method:"POST",body:fd});openFood(r.item,r.thumb,"Z etikety")}catch(e){}};
+// ---------- znovu přidat: oblíbená, nedávná, včera, recepty ----------
+const RA={tab:"fav"},RC={on:false,p:4};
+const prevDay=()=>{const d=new Date(S.day+"T12:00:00");d.setDate(d.getDate()-1);return iso(d)};
+const dayLbl=x=>new Date(x+"T12:00:00").toLocaleDateString(LANG==="en"?"en":"cs",{day:"numeric",month:"numeric"});
+function mealBody(m){let it=[];try{it=JSON.parse(m.items||"[]")}catch(_){}return{day:S.day,ts:nowT(),name:m.name,kcal:m.kcal,protein:m.protein,carbs:m.carbs,sugar:m.sugar||0,fat:m.fat,fiber:m.fiber||0,satfat:m.satfat||0,salt:m.salt||0,items:it,thumb:m.thumb||null,health:m.health||null,fav:0}}
+async function quickAdd(btn,call){btn.disabled=true;try{await call()}catch(e){btn.disabled=false;return}buzz(14);btn.innerHTML=ic("check",18);btn.classList.add("ok");toast("Přidáno",{type:"ok"});S.flash=true;loadDay();setTimeout(()=>{btn.disabled=false;btn.innerHTML=ic("plus",18);btn.classList.remove("ok")},1400)}
+function raRows(items,o){const box=$("#fl");if(!items.length){box.innerHTML=`<p class="muted">${o.empty}</p>`;return}
+box.innerHTML=items.map(m=>`<div class="sr" data-id="${m.id}"><div><div class="nm">${esc(m.name)}</div><div class="muted">${o.sub(m)}</div></div><button class="qa" data-q="1" aria-label="Přidat hned">${ic("plus",18)}</button>${o.del?`<button class="del" data-x="1" aria-label="${o.del}">${ic("x",16)}</button>`:""}</div>`).join("");
+$$("#fl .sr").forEach(c=>c.onclick=async e=>{const m=items.find(x=>x.id==c.dataset.id);if(!m)return;const q=e.target.closest("[data-q]");if(q){quickAdd(q,()=>o.add(m));return}
+const dx=e.target.closest("[data-x]");if(dx){if(await o.remove(m))c.remove();return}o.open(m)})}
+const openMeal=(m,fav)=>{show("#favs",false);let it=[];try{it=JSON.parse(m.items||"[]")}catch(_){}openDet({id:null,ts:nowT(),thumb:m.thumb,items:it,name:m.name,nameEdited:true,health:m.health||0,note:"",mult:1,fav:!!fav})};
+const portWord=n=>n>=5?"porcí":"porce";
+async function raLoad(tab){RA.tab=tab;$$("#raSeg button").forEach(b=>b.classList.toggle("on",b.dataset.v===tab));$("#raTop").innerHTML="";$("#fl").innerHTML='<p class="muted"><span class="spin"></span></p>';
+const addM=m=>api("/api/meals",J("POST",mealBody(m)));
+try{if(tab==="fav"){const{items}=await api("/api/favorites");if(RA.tab!==tab)return;raRows(items,{empty:"Zatím tu nic není. Hvězdičkou v detailu jídla si jídlo uložíš.",sub:m=>R(m.kcal)+" kcal",add:addM,open:m=>openMeal(m,true),del:"Odebrat z oblíbených",remove:async m=>{await api("/api/favorites/"+m.id,{method:"DELETE"});return true}})}
+else if(tab==="rec"){const{items}=await api("/api/recent");if(RA.tab!==tab)return;raRows(items,{empty:"Zatím tu nic není. Až si něco uložíš, objeví se to tady.",sub:m=>R(m.kcal)+" kcal",add:addM,open:m=>openMeal(m,false)})}
+else if(tab==="yes"){const day=prevDay(),{items}=await api("/api/meals?day="+day);if(RA.tab!==tab)return;const list=items.slice().reverse();
+if(list.length){$("#raTop").innerHTML=`<div class="rat"><span>${esc(dayLbl(day))}</span><button class="btn sm" id="raAll">Přidat vše (${list.length})</button></div>`;
+$("#raAll").onclick=async e=>{const b=e.currentTarget;b.disabled=true;try{await api("/api/meals/copy",J("POST",{from_day:day,to_day:S.day}))}catch(_){b.disabled=false;return}buzz(14);toast("Přidáno",{type:"ok"});S.flash=true;loadDay();show("#favs",false);go(0)}}
+raRows(list,{empty:"Předchozí den nemá žádná jídla.",sub:m=>R(m.kcal)+" kcal · "+(m.ts||""),add:m=>api("/api/meals/copy",J("POST",{from_day:day,to_day:S.day,ids:[m.id]})),open:m=>openMeal(m,false)})}
+else{const{items}=await api("/api/recipes");if(RA.tab!==tab)return;$("#raTop").innerHTML='<div class="rat"><span></span><button class="btn ghost sm" id="rcNew">Nový recept</button></div>';$("#rcNew").onclick=newRecipe;
+raRows(items,{empty:"Zatím nemáš žádný recept. Popiš suroviny s množstvím a ulož je jako recept.",sub:r=>`${R(r.per_portion.kcal)} <span>kcal na porci</span> · ${r.portions} <span>${portWord(r.portions)}</span>`,
+add:r=>api("/api/recipes/"+r.id+"/add",J("POST",{day:S.day,portions:1,ts:nowT()})),
+open:r=>{show("#favs",false);openDet({id:null,ts:nowT(),thumb:null,items:r.items.map(i=>({...i,grams:i.grams/r.portions})),name:r.name,nameEdited:true,health:0,note:"",mult:1})},
+del:"Smazat recept",remove:async r=>{if(!await dlg({title:"Smazat recept?",text:"Recept se odstraní. Už přidaná jídla zůstanou.",ok:"Smazat"}))return false;await api("/api/recipes/"+r.id,{method:"DELETE"});return true}})}}
+catch(e){if(RA.tab===tab)$("#fl").innerHTML=""}}
+$("#bFav").onclick=()=>{show("#addMenu",false);show("#favs",true);raLoad(RA.tab)};
+$$("#raSeg button").forEach(b=>b.onclick=()=>raLoad(b.dataset.v));
+$("#favs").onclick=e=>{if(e.target.id==="favs")show("#favs",false)};
+// ---------- recepty ----------
+function txReset(){RC.on=false;show("#txRc",false);$("#tx").placeholder="Např. 2 vejce, 2 plátky chleba s máslem a káva s mlékem";$("#txGo").textContent="Spočítat"}
+function newRecipe(){show("#favs",false);RC.on=true;RC.p=4;$("#rcName").value="";$("#rcVal").textContent=RC.p;show("#txRc",true);$("#tx").placeholder="Suroviny celého receptu a jejich množství, např. 600 g kuřecí prsa, 250 g rýže, 2 lžíce oleje";$("#txGo").textContent="Spočítat recept";show("#txt",true);$("#rcName").focus()}
+$("#rcMinus").onclick=()=>{RC.p=Math.max(1,RC.p-1);$("#rcVal").textContent=RC.p};$("#rcPlus").onclick=()=>{RC.p=Math.min(100,RC.p+1);$("#rcVal").textContent=RC.p};
+// ---------- paměť oprav ----------
+const normK=x=>String(x||"").normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]/g,"").slice(0,40);
+async function loadCorr(){S.corr={};try{const{items}=await api("/api/corrections");items.forEach(x=>S.corr[x.key]=x)}catch(e){}}
+async function suggestCorr(d){if(!S.corr)await loadCorr();if(d.recipe||d.id||d.dirty||S.det!==d)return;
+const hits=d.items.map(it=>({it,c:S.corr[normK(it.name)]})).filter(x=>x.c&&x.c.n>=2&&Math.abs(x.c.ratio-1)>=.08);d.sug=hits.length?hits:null;d.sugDone=false;renderSug()}
+function renderSug(){const d=S.det,on=!!(d&&d.sug&&!d.sugDone&&!d.recipe&&!d.busy);show("#dSug",on);if(!on)return;
+$("#dSugIc").innerHTML=ic("spark",20,"var(--text-2)");$("#dSugV").textContent=d.sug.map(x=>`${x.it.name} ${x.c.ratio<1?"−":"+"}${Math.round(Math.abs(x.c.ratio-1)*100)} %`).join(", ")}
+$("#sugUse").onclick=()=>{const d=S.det;if(!d||!d.sug)return;d.sug.forEach(x=>{x.it.grams=Math.round(x.it.grams*x.c.ratio)});d.sugDone=true;d.dirty=true;buzz(10);toast("Porce upraveny podle tvých oprav",{type:"ok"});renderDet()};
+$("#sugNo").onclick=()=>{const d=S.det;if(d){d.sugDone=true;renderSug()}};
+async function crLoad(){$("#crl").innerHTML='<p class="muted"><span class="spin"></span></p>';
+try{const{items}=await api("/api/corrections");S.corr={};items.forEach(x=>S.corr[x.key]=x);
+$("#crl").innerHTML=items.length?items.map(x=>`<div class="sr" data-k="${esc(x.key)}"><div><div class="nm">${esc(x.name)}</div><div class="muted"><span>Obvykle oproti AI</span> ${x.ratio<1?"−":"+"}${Math.round(Math.abs(x.ratio-1)*100)} % · ${x.n}×</div></div><button class="del" aria-label="Zapomenout">${ic("x",16)}</button></div>`).join(""):'<p class="muted">Zatím nic. Uložíš-li jídlo s upravenými gramy, objeví se to tady.</p>';
+show("#crAll",items.length>0);
+$$("#crl .sr").forEach(c=>c.onclick=async()=>{try{await api("/api/corrections?key="+encodeURIComponent(c.dataset.k),{method:"DELETE"})}catch(e){return}delete S.corr[c.dataset.k];c.remove();if(!$("#crl .sr")){$("#crl").innerHTML='<p class="muted">Zatím nic. Uložíš-li jídlo s upravenými gramy, objeví se to tady.</p>';show("#crAll",false)}})}catch(e){$("#crl").innerHTML=""}}
+$("#crBtn").onclick=()=>{show("#cr",true);crLoad()};
+$("#crAll").onclick=async()=>{if(!await dlg({title:"Zapomenout všechny porce?",text:"Aplikace začne od nuly a přestane nabízet tvoje porce.",ok:"Zapomenout"}))return;try{await api("/api/corrections",{method:"DELETE"})}catch(e){return}S.corr={};crLoad()};
+$("#cr").onclick=e=>{if(e.target.id==="cr")show("#cr",false)};
+
+// ---------- detail živiny ----------
+const NUT={k:{n:"Kalorie",u:"kcal",g:"kcal",ic:"flame",col:"var(--carb)",mk:"kcal"},p:{n:"Bílkoviny",u:"g",g:"protein",ic:"zap",col:"var(--protein)",mk:"protein"},s:{n:"Cukry",u:"g",g:"sugar",ic:"cube",col:"var(--carb)",mk:"sugar"},f:{n:"Tuky",u:"g",g:"fat",ic:"drop",col:"var(--fat)",mk:"fat"}};
+async function openNut(k){const N=NUT[k],e=sums(),mk=N.mk,goal=S.set[N.g],val=e[k];
+ $("#nName").textContent=N.n;$("#nIcon").innerHTML=ic(N.ic,22,N.col);$("#nVal").textContent=R(val)+" "+N.u;$("#nGoal").textContent="z "+goal+" "+N.u;
+ const f=$("#nFill");f.style.width="0";f.style.background=val>goal?"var(--protein)":N.col;show("#nut",true);requestAnimationFrame(()=>requestAnimationFrame(()=>{f.style.width=Math.min(100,val/goal*100)+"%"}));
+ $("#nRest").innerHTML=val>goal?`<span class="badge bad">Nad cílem o ${R(val-goal)} ${N.u}</span>`:`Zbývá ${R(goal-val)} ${N.u} (${R(val/goal*100)} %)`;
+ const tm=S.meals.filter(m=>(m[mk]||0)>0).sort((a,b)=>b[mk]-a[mk]).slice(0,4);
+ $("#nTop").innerHTML=tm.length?tm.map(m=>`<div class="nt"><div class="r1"><span class="nm">${esc(m.name)}</span><b>${R(m[mk])} ${N.u}</b></div><div class="wbar"><i style="width:${R(m[mk]/val*100)}%;background:${N.col}"></i></div></div>`).join(""):`<p class="muted">Zatím nic zapsáno.</p>`;
+ const en={k:()=>{const q=e.p*4+e.c*4+e.f*9;return q?`Energie: bílkoviny ${R(e.p*4/q*100)} %, sacharidy ${R(e.c*4/q*100)} %, tuky ${R(e.f*9/q*100)} %`:""},p:()=>S.set.profile&&S.set.profile.weight?`${(e.p/S.set.profile.weight).toFixed(1)} g na kg tvé váhy`:"",s:()=>`Sacharidy celkem ${R(e.c)} g, z toho cukry ${R(e.s)} g. Celkové cukry zahrnují i ovoce a mléko; WHO doporučuje volné cukry pod 10 % energie.`,f:()=>`Tuky tvoří ${e.k?R(e.f*9/e.k*100):0} % energie (běžně 20–35 %).`};
+ $("#nNote").textContent=en[k]();
+ const end=new Date(S.day+"T12:00"),st=new Date(end);st.setDate(end.getDate()-6);
+ try{const {days}=await api(`/api/days?start=${iso(st)}&end=${iso(end)}`),arr=Array.from({length:7},(_,i)=>{const d=new Date(st);d.setDate(st.getDate()+i);return{d,v:(days[iso(d)]||{})[mk]||0}}),mx=Math.max(goal,...arr.map(x=>x.v));
+  $("#nWeek").innerHTML=arr.map(x=>`<div><i style="height:${Math.max(3,x.v/mx*76)}px;background:${x.v>goal?"var(--protein)":N.col}"></i><span>${x.d.toLocaleDateString(LOC(),{weekday:"short"}).slice(0,2)}</span></div>`).join("");
+  const lg=arr.filter(x=>x.v>0);$("#nAvg").textContent=lg.length?`Ø ${R(lg.reduce((a,x)=>a+x.v,0)/lg.length)} ${N.u} / den (cíl ${goal})`:""}catch(_){}}
+$("#nut").onclick=e=>{if(e.target.id==="nut")show("#nut",false)};
+$("#hero").onclick=()=>openNut("k");$$(".mc").forEach(c=>c.onclick=()=>openNut(c.dataset.k));
+// ---------- všechny živiny ----------
+const NALL=[["Bílkoviny","p","protein","g","var(--protein)","t",0],["Sacharidy celkem","c","carbs","g","var(--carb)","m",0],["z toho cukry","s","sugar","g","var(--carb)","l",1],["Tuky","f","fat","g","var(--fat)","m",0],["z toho nasycené","sat","satfat","g","var(--fat)","l",1],["Vláknina","fi","fiber","g","var(--ok)","t",0],["Sůl","sa","salt","g","var(--text-2)","l",0]];
+function openNall(){const e=sums(),t=S.set;
+ $("#nallSub").textContent=new Date(S.day+"T12:00").toLocaleDateString(LOC(),{weekday:"long",day:"numeric",month:"numeric"});
+ $("#nallRows").innerHTML=NALL.map(([n,k,g,u,col,ty,sub])=>{const v=e[k]||0,goal=t[g]||1,over=ty==="l"?v>goal:ty==="m"?v>goal*1.1:false,done=ty==="t"&&v>=goal,c=over?"var(--danger)":done?"var(--ok)":col,
+  rest=over?`Nad cílem o ${fmt1(v-goal)} ${u}`:v>=goal?"Cíl splněn":`Zbývá ${fmt1(goal-v)} ${u} (${R(v/goal*100)} %)`;
+  return `<div class="nr${sub?" sub":""}"><div class="row"><span>${n}</span><span class="muted"><b style="color:var(--text)">${fmt1(v)}</b> / ${goal} ${u}</span></div><div class="nbar"><i data-w="${Math.min(100,v/goal*100)}" style="background:${c}"></i></div><div class="nsub${over?" bad":""}">${rest}</div></div>`}).join("");
+ $("#nallNote").textContent=S.meals.some(m=>m.fiber==null)?"U starších záznamů vláknina, nasycené tuky a sůl chybí. Cíle si upravíš v Profilu.":"Cíle si upravíš v Profilu. Hodnoty z AI jsou odhad.";
+ show("#nall",true);requestAnimationFrame(()=>requestAnimationFrame(()=>$$("#nallRows .nbar i").forEach(i=>i.style.width=i.dataset.w+"%")))}
+$("#allNut").onclick=openNall;$("#nall").onclick=e=>{if(e.target.id==="nall")show("#nall",false)};
+// ---------- dotazník ----------
+const SV={sex:"m",goal:"maintain",act:"1.375"};
+function svSeg(){$$("[data-sv]").forEach(sg=>sg.querySelectorAll("button").forEach(b=>b.classList.toggle("on",SV[sg.dataset.sv]===b.dataset.v)))}
+const num=id=>parseFloat(String($(id).value).replace(",","."));
+function targets(p){const teen=p.age<18,goal=teen&&p.goal==="lose"?"maintain":p.goal,m=p.sex==="m",
+ bmr=teen?(m?17.686*p.weight+658.2:13.384*p.weight+692.6):10*p.weight+6.25*p.height-5*p.age+(m?5:-161),
+ adj={lose:.85,maintain:1,gain:1.1}[goal],fl=teen?(m?1800:1600):(m?1500:1200),kcal=Math.max(fl,bmr*p.activity*adj),
+ prot=p.weight*(teen?{maintain:1.3,gain:1.6}:{lose:2,maintain:1.6,gain:1.8})[goal],fat=kcal*.28/9,carbs=Math.max(50,(kcal-prot*4-fat*9)/4);
+ return{kcal:Math.round(kcal/10)*10,protein:R(prot),fat:R(fat),sugar:R(kcal*.10/4),water:Math.min(4000,Math.max(1500,Math.round(p.weight*35/250)*250)),carbs:R(carbs),fiber:Math.min(38,Math.max(20,R(kcal*14/1000))),satfat:R(kcal*.10/9),salt:5}}
+function svRead(){const p={sex:SV.sex,goal:SV.goal,activity:+SV.act,age:num("#vAge"),height:num("#vH"),weight:num("#vW")};
+ if(!(p.age>=14&&p.age<=100))return{err:"Věk musí být 14 až 100 let."};if(!(p.height>=120&&p.height<=230))return{err:"Výška musí být 120 až 230 cm."};if(!(p.weight>=30&&p.weight<=250))return{err:"Váha musí být 30 až 250 kg."};return{p}}
+function svCalc(){const a=num("#vAge"),teen=a>=14&&a<18;show("#vTeen",teen);$("[data-sv=goal] [data-v=lose]").classList.toggle("hidden",teen);if(teen&&SV.goal==="lose"){SV.goal="maintain";svSeg()}
+ const r=svRead();if(r.err){$("#vOut").innerHTML='<span class="muted">Doplň věk, výšku a váhu</span>';return r}
+ const t=targets(r.p);$("#vOut").innerHTML=`<b>Tvoje denní cíle</b><div class="grid2" style="margin-top:8px"><div><div class="muted">Kalorie</div><b>${t.kcal} kcal</b></div><div><div class="muted">Bílkoviny</div><b>${t.protein} g</b></div><div><div class="muted">Cukry (max)</div><b>${t.sugar} g</b></div><div><div class="muted">Tuky</div><b>${t.fat} g</b></div><div><div class="muted">Voda</div><b>${t.water} ml</b></div></div>`;return r}
+$$("[data-sv]").forEach(sg=>sg.onclick=e=>{const b=e.target.closest("button");if(!b)return;SV[sg.dataset.sv]=b.dataset.v;svSeg();svCalc()});
+["#vAge","#vH","#vW"].forEach(x=>$(x).oninput=()=>{$("#vErr").textContent="";svCalc()});
+function openSurvey(){const p=S.set.profile||{};SV.sex=p.sex||"m";SV.goal=p.goal||"maintain";SV.act=String(p.activity||1.375);$("#vAge").value=p.age||"";$("#vH").value=p.height||"";$("#vW").value=p.weight||"";$("#vErr").textContent="";svSeg();svCalc();show("#survey",true)}
+$("#svOpen").onclick=openSurvey;
+$("#vSave").onclick=async()=>{const r=svCalc();if(r.err){$("#vErr").textContent=r.err;$("#vSave").classList.remove("shake");void $("#vSave").offsetWidth;$("#vSave").classList.add("shake");return}
+ const b=$("#vSave");b.disabled=true;b.textContent="Ukládám…";$("#vErr").textContent="";
+ try{S.set=await api("/api/profile",J("PUT",r.p));show("#survey",false);renderHome();paintWater();goalsUI();toast("Uloženo",{type:"ok"});checkProv()}catch(e){$("#vErr").textContent=e.message}
+ b.disabled=false;b.textContent="Uložit cíle"};
+$("#vSkip").onclick=()=>{localStorage.setItem("svSkip","1");show("#survey",false);checkProv()};
+// ---------- AI poskytovatelé ----------
+async function needProviders(){if(S.asked)return;S.asked=true;const ok=await dlg({title:"AI klíč chybí",text:"Nemáš nastavený žádný AI klíč. Bez něj aplikace nepozná jídlo z fotky. Přidej ho v Nastavení.",ok:"Přidat klíč",cancel:"Později"});S.asked=false;if(ok){closeDet();go(2);openProv()}}
+async function checkProv(){try{const d=await api("/api/providers");S.provs=d.items;S.shared=d.shared;if(!d.items.length&&!d.shared)needProviders()}catch(e){}}
+const PRE=[{n:"Google Gemini",u:"https://generativelanguage.googleapis.com/v1beta/openai/",m:"gemini-3.5-flash-lite,gemini-3.1-flash-lite",t:60,h:"Klíč získáš zdarma na aistudio.google.com/api-keys"},
+ {n:"OpenRouter",u:"https://openrouter.ai/api/v1",m:"nvidia/nemotron-3.5-super-vl:free,dots-studio/dots-3-note-preview:free,google/gemma-4-26b-a4b-it:free",t:60,h:"Klíč získáš na openrouter.ai/keys. Free modely se často mění."},
+ {n:"GitHub Models",u:"https://models.github.ai/inference",m:"openai/gpt-4.1-mini,openai/gpt-4o",t:35,h:"Klíč je GitHub token s oprávněním Models: Read."},
+ {n:"Mistral",u:"https://api.mistral.ai/v1",m:"mistral-small-latest",t:35,h:"Klíč získáš na console.mistral.ai."},
+ {n:"OVHcloud (bez klíče)",u:"https://oai.endpoints.kepler.ai.cloud.ovh.net/v1",m:"Qwen3.5-397B-A17B,Qwen3.8-27B",t:60,k:"anonymous",h:"Bez registrace, 2 dotazy za minutu na model."},
+ {n:"Vlastní",u:"",m:"",t:35,h:"Libovolné API kompatibilní s OpenAI (adresa končí např. /v1)."}];
+let PV={id:null};
+function fillPre(p){$("#pvName").value=p.n==="Vlastní"?"":p.n;$("#pvUrl").value=p.u;$("#pvModel").value=p.m;$("#pvTime").value=p.t;$("#pvKey").value=p.k||"";$("#pvHelp").textContent=p.h}
+function openProv(p){PV.id=p?p.id:null;$("#pvTitle").textContent=p?"Upravit poskytovatele":"Přidat poskytovatele";show("#pvPre",!p);$("#pvErr").textContent="";
+ if(p){$("#pvName").value=p.name;$("#pvUrl").value=p.base_url;$("#pvModel").value=p.model;$("#pvTime").value=p.timeout;$("#pvKey").value="";$("#pvKey").placeholder="beze změny ("+p.hint+")";$("#pvHelp").textContent=""}
+ else{$("#pvKey").placeholder="";fillPre(PRE[0]);$("#pvPre").innerHTML=PRE.map((x,i)=>`<button data-i="${i}" class="${i===0?"on":""}">${x.n}</button>`).join("");
+  $$("#pvPre button").forEach(b=>b.onclick=()=>{$$("#pvPre button").forEach(x=>x.classList.toggle("on",x===b));fillPre(PRE[+b.dataset.i])})}
+ show("#prov",true)}
+$("#pvAdd").onclick=()=>openProv();$("#prov").onclick=e=>{if(e.target.id==="prov")show("#prov",false)};
+$("#pvSave").onclick=async()=>{const body={id:PV.id,name:$("#pvName").value.trim(),base_url:$("#pvUrl").value.trim(),api_key:$("#pvKey").value.trim(),model:$("#pvModel").value.trim(),timeout:parseFloat($("#pvTime").value)||35};
+ if(!body.name||!body.base_url||!body.model){$("#pvErr").textContent="Vyplň název, adresu a modely.";return}
+ try{await api("/api/providers",J("POST",body));show("#prov",false);await loadProv();toast("Uloženo",{type:"ok"})}catch(e){$("#pvErr").textContent=e.message}};
+async function loadProv(){const d=await api("/api/providers");S.provs=d.items;S.shared=d.shared;
+ $("#pvNote").textContent=d.items.length?"":(d.shared?"Používají se klíče serveru.":"Zatím žádný. Bez klíče aplikace nepozná jídlo.");
+ $("#pvList").innerHTML=d.items.map(p=>`<div class="pv" data-id="${p.id}"><div class="nm"><div style="font-weight:700">${esc(p.name)}</div><div class="muted">${esc(p.model.split(",")[0])}${p.model.includes(",")?" +"+(p.model.split(",").length-1):""} · ${esc(p.hint)}</div></div><button class="chipb" data-a="t">Test</button><button class="chipb" data-a="e">Upravit</button><button class="chipb" data-a="d">Smazat</button></div>`).join("");
+ $$("#pvList .pv").forEach(row=>{const p=d.items.find(x=>x.id==row.dataset.id);row.querySelectorAll("button").forEach(b=>b.onclick=async()=>{
+  if(b.dataset.a==="e")openProv(p);
+  else if(b.dataset.a==="d"){if(await dlg({title:"Smazat poskytovatele?",text:"Klíč se odstraní z tohoto účtu.",ok:"Smazat"})){await api("/api/providers/"+p.id,{method:"DELETE"});loadProv()}}
+  else{b.textContent="…";try{const r=await api(`/api/providers/${p.id}/test`,{method:"POST"});await dlg({title:"Výsledek testu",text:r.results.map(x=>x.ok?`✓ ${x.model} · ${x.sec} s · ${x.text}`:`✗ ${x.model} · ${x.error}`).join("\n"),ok:"OK",noCancel:true})}catch(e){}b.textContent="Test"}})})}
+// ---------- profil a cíle ----------
+const GG=[["Energie a makro",[["kcal","Kalorie","kcal"],["protein","Bílkoviny","g"],["carbs","Sacharidy","g"],["fat","Tuky","g"]]],["Limity",[["sugar","Cukry","max g"],["satfat","Nasycené tuky","max g"],["salt","Sůl","max g"]]],["Další",[["fiber","Vláknina","g"],["water","Voda","ml"]]]];
+const GK=GG.flatMap(g=>g[1]);
+function goalsUI(){const t=S.set,rec=t.recommended,p=t.profile;
+ $("#goalNote").textContent=p?`Spočítáno z tvých údajů: ${p.age} let, ${p.height} cm, ${p.weight} kg`:"Vyplň dotazník, ať se cíle přizpůsobí tobě.";
+ $("#goalGrid").innerHTML=GG.map(([h,fs])=>`<h3 class="gh">${h}</h3><div class="goals">${fs.map(([k,l,u])=>`<div><label for="g_${k}">${l}</label><div class="fld"><input id="g_${k}" inputmode="numeric" value="${t[k]}"><span class="unit">${u}</span></div>${rec&&rec[k]!==t[k]?`<div class="rec">doporučeno ${rec[k]}</div>`:""}</div>`).join("")}</div>`).join("");
+ GK.forEach(([k])=>$("#g_"+k).onchange=()=>saveCustom(k,$("#g_"+k).value));show("#goalReset",!!rec&&Object.keys(t.custom||{}).length>0)}
+async function saveCustom(k,v){const n=parseFloat(String(v).replace(",","."));try{S.set=await api("/api/settings",J("PUT",{custom:{[k]:n>0?n:null}}));renderHome();paintWater();toast("Uloženo",{type:"ok"})}catch(e){}goalsUI()}
+$("#goalReset").onclick=async()=>{try{S.set=await api("/api/settings/reset",{method:"POST"});renderHome();paintWater();goalsUI();toast("Uloženo",{type:"ok"})}catch(e){}};
+function segSet(key,v){$$(`.seg[data-key=${key}] button`).forEach(b=>b.classList.toggle("on",b.dataset.v===v))}
+function loadProfile(){const n=LS("name",""),N=n.charAt(0).toUpperCase()+n.slice(1);$("#whoami").textContent=N;$("#av").textContent=N.charAt(0);
+ segSet("lang",LANG);segSet("theme",THEME());$("#sGlass").value=S.set.glass;$("#sAnim").checked=LS("anim","1")!=="0";$("#sVib").checked=LS("vib","1")!=="0";goalsUI();loadProv().catch(()=>{});tfLoad();accLoad()}
+$$(".seg[data-key]").forEach(sg=>sg.onclick=e=>{const b=e.target.closest("button");if(!b)return;segSet(sg.dataset.key,b.dataset.v);
+ if(sg.dataset.key==="lang"){localStorage.setItem("lang",b.dataset.v);location.reload()}else{localStorage.setItem("theme",b.dataset.v);applyTheme()}});
+$("#sAnim").onchange=e=>{localStorage.setItem("anim",e.target.checked?"1":"0");document.documentElement.classList.toggle("no-anim",!e.target.checked)};
+$("#sVib").onchange=e=>{localStorage.setItem("vib",e.target.checked?"1":"0");buzz(30)};
+$("#sGlass").onchange=async()=>{try{S.set=await api("/api/settings",J("PUT",{glass:parseFloat(String($("#sGlass").value).replace(",","."))||250}));paintWater();toast("Uloženo",{type:"ok"})}catch(e){}};
+$("#export").onclick=async()=>{const r=await fetch("/api/export",{headers:{"X-Token":token}});if(!r.ok){toast("Export se nepovedl. Zkus to znovu.",{type:"err"});return}const a=document.createElement("a");a.href=URL.createObjectURL(await r.blob());a.download="jidla.csv";a.click()};
+// ---------- dvoufázové ověření ----------
+const TF={on:false,rec:0,uri:"",secret:"",codes:[]};
+async function tfPost(p,b){const o=J("POST",b);o.headers["X-Token"]=token;let r;try{r=await fetch(p,o)}catch(e){throw new Error("Server neodpovídá. Zkontroluj, jestli běží počítač s aplikací.")}
+ const d=await r.json().catch(()=>({}));if(r.status===401){showAuth();throw new Error("Přihlášení vypršelo. Přihlas se znovu.")}
+ if(!r.ok)throw new Error(typeof d.detail==="string"?d.detail:"Chyba požadavku");return d}
+const tfView=v=>["A","B","C"].forEach(k=>show("#tf"+k,k===v));
+function tfPaint(){$("#tfBtn").textContent=TF.on?"Vypnout":"Zapnout";$("#tfNote").textContent=TF.on?`Zapnuto. Záložních kódů zbývá ${TF.rec}.`:"Vypnuto. Kód z ověřovací aplikace ochrání účet, i když někdo zná heslo."}
+async function tfLoad(){try{const d=await api("/api/2fa");TF.on=d.on;TF.rec=d.recovery;tfPaint()}catch(e){}}
+const tfCopy=async(t,ok)=>{try{await navigator.clipboard.writeText(t);toast(ok,{type:"ok"})}catch(e){toast("Kopírování se nepovedlo. Označ text a zkopíruj ho ručně.",{type:"err"})}};
+$("#tfBtn").onclick=async()=>{
+ if(TF.on){$("#tfPw").value="";$("#tfCode2").value="";$("#tfErr2").textContent="";tfView("C");show("#tf",true);return}
+ try{const d=await api("/api/2fa/setup",{method:"POST"});TF.secret=d.secret;TF.uri=d.uri;$("#tfKey").textContent=d.secret.replace(/(.{4})/g,"$1 ").trim();$("#tfCode").value="";$("#tfErr").textContent="";tfView("A");show("#tf",true)}catch(e){}};
+$("#tfCopy").onclick=()=>tfCopy(TF.secret,"Klíč zkopírován");
+$("#tfOpen").onclick=()=>{location.href=TF.uri};
+$("#tfOn").onclick=async()=>{$("#tfErr").textContent="";try{const d=await tfPost("/api/2fa/enable",{code:$("#tfCode").value});TF.on=true;TF.rec=d.codes.length;TF.codes=d.codes;TF.secret="";TF.uri="";$("#tfKey").textContent="";$("#tfCodes").innerHTML=d.codes.map(c=>`<span>${c}</span>`).join("");tfView("B");tfPaint()}catch(e){$("#tfErr").textContent=e.message}};
+$("#tfCopyC").onclick=()=>tfCopy(TF.codes.join("\n"),"Kódy zkopírovány");
+$("#tfDone").onclick=()=>{TF.codes=[];$("#tfCodes").innerHTML="";show("#tf",false)};
+$("#tfOff").onclick=async()=>{$("#tfErr2").textContent="";try{await tfPost("/api/2fa/disable",{password:$("#tfPw").value,code:$("#tfCode2").value});TF.on=false;TF.rec=0;$("#tfPw").value="";$("#tfCode2").value="";show("#tf",false);tfPaint();toast("Dvoufázové ověření vypnuto",{type:"ok"})}catch(e){$("#tfErr2").textContent=e.message}};
+$("#tf").onclick=e=>{if(e.target.id==="tf")show("#tf",false)};
+// ---------- Google přihlášení, změna hesla ----------
+let GCID="";const ACC={has_password:true,google:{configured:false,linked:false,email:null}};
+let gsiP=null;
+const gsiLoad=()=>gsiP||(gsiP=new Promise((res,rej)=>{if(window.google&&google.accounts&&google.accounts.id)return res();const t=document.createElement("script");t.src="https://accounts.google.com/gsi/client";t.async=true;t.onload=()=>res();t.onerror=()=>{gsiP=null;rej(new Error("gsi"))};document.head.appendChild(t)}));
+async function gsiButton(el,purpose,onCred){
+ if(!GCID||!el)return;
+ try{await gsiLoad();const r=await fetch("/api/auth/google/nonce?purpose="+purpose,{headers:token?{"X-Token":token}:{}});const d=await r.json();if(!r.ok)throw new Error("nonce");
+  google.accounts.id.initialize({client_id:GCID,nonce:d.nonce,callback:x=>onCred(x.credential),auto_select:false,ux_mode:"popup"});
+  el.innerHTML="";google.accounts.id.renderButton(el,{type:"standard",theme:"outline",size:"large",shape:"pill",width:280,text:purpose==="login"?"signin_with":"continue_with",locale:LANG==="en"?"en":"cs"})}
+ catch(e){el.textContent="Google teď není dostupný."}}
+async function googleLogin(cred){
+ $("#aErr").textContent="";const r=await fetch("/api/auth/google",J("POST",{credential:cred}));const d=await r.json().catch(()=>({}));
+ if(r.status===403&&d.detail==="gate"){location.reload();return}
+ if(!r.ok){$("#aErr").textContent=typeof d.detail==="string"?d.detail:"Něco se nepovedlo";gsiButton($("#gBtn"),"login",googleLogin);return}
+ token=d.token;localStorage.setItem("token",token);localStorage.setItem("name",d.name);$("#aPass").value="";$("#aCode").value="";show("#aCodeBox",false);show("#auth",false);init()}
+function accPaint(){
+ $("#pwLbl").textContent=ACC.has_password?"Heslo":"Heslo (zatím nenastaveno)";$("#pwBtn").textContent=ACC.has_password?"Změnit":"Nastavit";
+ show("#gRow",!!ACC.google.configured);$("#gMail").textContent=ACC.google.linked&&ACC.google.email?ACC.google.email:"";$("#gLink").textContent=ACC.google.linked?"Odpojit":"Propojit"}
+async function accLoad(){try{const d=await api("/api/account");ACC.has_password=d.has_password;ACC.google=d.google;accPaint()}catch(e){}}
+function pwFieldsOk(){const n=$("#pwN").value;return n.length>=8&&n===$("#pwN2").value}
+function pwDone(){["#pwO","#pwC","#pwN","#pwN2"].forEach(i=>$(i).value="");show("#pw",false);toast("Heslo změněno",{type:"ok"});accLoad()}
+function pwGoogleToggle(){const on=ACC.google.linked&&pwFieldsOk();const was=!$("#pwG").classList.contains("hidden");show("#pwG",on);if(on&&!was)gsiButton($("#pwGBtn"),"reauth",pwGoogle)}
+async function pwGoogle(cred){
+ $("#pwErr").textContent="";
+ try{await tfPost("/api/auth/password",{credential:cred,new:$("#pwN").value});pwDone()}catch(e){$("#pwErr").textContent=e.message;gsiButton($("#pwGBtn"),"reauth",pwGoogle)}}
+$("#pwBtn").onclick=()=>{
+ ["#pwO","#pwC","#pwN","#pwN2"].forEach(i=>$(i).value="");$("#pwErr").textContent="";show("#pwG",false);
+ show("#pwOldBox",ACC.has_password);show("#pwCodeBox",ACC.has_password&&TF.on);show("#pwSave",ACC.has_password);
+ $("#pwTitle").textContent=ACC.has_password?"Změnit heslo":"Nastavit heslo";
+ $("#pwGT").textContent=ACC.has_password?"Nepamatuješ si současné heslo? Potvrď změnu přes Google.":"Potvrď nastavení hesla přes Google.";
+ show("#pw",true)};
+["#pwN","#pwN2"].forEach(i=>$(i).oninput=pwGoogleToggle);
+$("#pwSave").onclick=async()=>{
+ $("#pwErr").textContent="";if($("#pwN").value!==$("#pwN2").value){$("#pwErr").textContent="Nová hesla se neshodují.";return}
+ try{await tfPost("/api/auth/password",{old:$("#pwO").value,new:$("#pwN").value,code:$("#pwC").value});pwDone()}catch(e){$("#pwErr").textContent=e.message}};
+async function gpCred(cred){
+ $("#gpErr").textContent="";
+ try{const d=await tfPost("/api/auth/google/link",{credential:cred});show("#gp",false);toast("Google propojen",{type:"ok"});accLoad()}catch(e){$("#gpErr").textContent=e.message;gsiButton($("#gpBtn"),"link",gpCred)}}
+$("#gLink").onclick=async()=>{
+ if(ACC.google.linked){if(!await dlg({title:"Odpojit Google?",text:"Přihlašovat se budeš jen heslem.",ok:"Odpojit"}))return;try{await api("/api/auth/google/unlink",{method:"POST"});toast("Google odpojen",{type:"ok"});accLoad()}catch(e){}return}
+ $("#gpErr").textContent="";show("#gp",true);gsiButton($("#gpBtn"),"link",gpCred)};
+$("#aForgot").onclick=()=>dlg({title:"Zapomenuté heslo",text:GCID?"Pokud máš účet propojený s Googlem, přihlas se tlačítkem Google, v Profilu zvol Heslo → Změnit a potvrď přes Google. Jinak na počítači se serverem spusť: python reset_password.py jmeno nove-heslo":"Na počítači se serverem spusť: python reset_password.py jmeno nove-heslo",ok:"Rozumím",noCancel:true});
+// ---------- přihlášení ----------
+function showAuth(){show("#auth",true);if(GCID){show("#gBox",true);gsiButton($("#gBtn"),"login",googleLogin)}else show("#gBox",false)}
+async function auth(kind){$("#aErr").textContent="";const r=await fetch("/api/auth/"+kind,J("POST",{name:$("#aName").value,password:$("#aPass").value,code:$("#aCode").value}));const d=await r.json().catch(()=>({}));
+ if(r.status===403&&d.detail==="gate"){location.reload();return}
+ if(!r.ok){$("#aErr").textContent=typeof d.detail==="string"?d.detail:"Něco se nepovedlo";return}
+ if(d.need_2fa){show("#aCodeBox",true);$("#aCode").focus();$("#aErr").textContent="Zadej kód z ověřovací aplikace.";return}
+ token=d.token;localStorage.setItem("token",token);localStorage.setItem("name",d.name);$("#aPass").value="";$("#aCode").value="";show("#aCodeBox",false);show("#auth",false);init()}
+$("#aLogin").onclick=()=>auth("login");$("#aReg").onclick=()=>auth("register");$("#aPass").onkeydown=e=>{if(e.key==="Enter")auth("login")};$("#aCode").onkeydown=e=>{if(e.key==="Enter")auth("login")};
+$("#logout").onclick=async()=>{try{await fetch("/api/auth/logout",{method:"POST",headers:{"X-Token":token}})}catch(e){}localStorage.removeItem("token");location.reload()};
+async function init(){S.loadErr=false;renderHome();try{const v=await (await fetch("/api/version")).json();if(!(v.v>=15))throw 0;GCID=v.google||""}catch(e){toast(e===0?"Server je starší než aplikace. Nahraj nový balíček a restartuj server.":"Server neodpovídá. Zkontroluj, jestli běží počítač s aplikací.",{type:"err"});S.loadErr=true;renderHome();return}
+ if(!token){showAuth();return}
+ try{S.set=await api("/api/settings");await loadDay();if(S.loadErr)return;if(!S.set.profile&&!LS("svSkip",""))openSurvey();else checkProv()}catch(e){S.loadErr=true;renderHome()}}
+init();
+addEventListener("offline",()=>show("#net",true));addEventListener("online",()=>{show("#net",false);if(token)loadDay().catch(()=>{})});if(!navigator.onLine)show("#net",true);
+if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});
+</script></body></html>

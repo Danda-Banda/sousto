@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="cs" data-theme="light"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sousto</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><meta name="theme-color" content="#f4f4f6">
+<script>(function(){var t=localStorage.getItem("theme")||"auto",d=t==="dark"||(t==="auto"&&matchMedia("(prefers-color-scheme:dark)").matches);document.documentElement.dataset.theme=d?"dark":"light"})()</script>
+<style>
+:root{color-scheme:light;--bg:#f4f4f6;--card:#fff;--text:#111113;--muted:#686870;--line:#ececef;--ink:#111113;--ink-t:#fff;--p:#bf3a46;--focus:#2a65bd}
+:root[data-theme=dark]{color-scheme:dark;--bg:#141318;--card:#1d1c24;--text:#f5f5f8;--muted:#a09fac;--line:rgba(255,255,255,.07);--ink:#fff;--ink-t:#141318;--p:#e5636a;--focus:#5b92e0}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font:16px/1.4 ui-rounded,"SF Pro Rounded",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;align-items:center;justify-content:center;padding:16px}
+:root[data-theme=dark] body{background:radial-gradient(130% 70% at 85% -5%,#2b2535 0%,#141318 60%) fixed}
+.c{width:100%;max-width:380px;background:var(--card);border:1px solid var(--line);border-radius:28px;padding:24px;animation:up .6s cubic-bezier(.22,1,.36,1) both}
+.logo{height:30px;width:auto;display:block;overflow:visible}h1{margin:0 0 10px;font-size:1.7rem;letter-spacing:-.02em}p{margin:0 0 14px;color:var(--muted);font-size:.9rem}
+input{font:inherit;width:100%;padding:14px 16px;border:0;border-radius:16px;background:var(--bg);color:var(--text)}
+button{font:inherit;width:100%;margin-top:12px;padding:15px;border:0;border-radius:999px;background:var(--ink);color:var(--ink-t);font-weight:700;cursor:pointer}
+button:active{transform:scale(.97)}button:disabled{opacity:.5}input:focus-visible,button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}#e{color:var(--p);margin:10px 0 0;min-height:1.2em}
+@keyframes up{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style></head><body>
+<div class="c"><h1><svg class="logo" viewBox="-10 -30 700 138" role="img" aria-label="Sousto"><path transform="translate(0 0)" d="M68 28C68 17 58 10 40 10C22 10 12 18 12 30C12 42 24 47 40 50C56 53 68 58 68 70C68 82 58 90 40 90C22 90 12 83 11 72" stroke="currentColor" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/><path transform="translate(108 0)" d="M10 50a40 40 0 1 0 80 0a40 40 0 1 0 -80 0" stroke="currentColor" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/><path transform="translate(236 0)" d="M10 10V50A40 40 0 0 0 90 50V10" stroke="#E5A500" style="stroke:var(--yolk)" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/><path transform="translate(364 0)" d="M68 28C68 17 58 10 40 10C22 10 12 18 12 30C12 42 24 47 40 50C56 53 68 58 68 70C68 82 58 90 40 90C22 90 12 83 11 72" stroke="currentColor" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/><path transform="translate(472 0)" d="M36 -12V66A24 24 0 0 0 60 90H66M10 10H66" stroke="currentColor" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/><path transform="translate(576 0)" d="M10 50a40 40 0 1 0 80 0a40 40 0 1 0 -80 0" stroke="currentColor" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/></svg></h1><p id="t">Zadej přístupové heslo.</p>
+<input id="p" type="password" autocomplete="current-password" aria-label="Přístupové heslo" autofocus>
+<p id="e" role="alert"></p><button id="go">Pokračovat</button></div>
+<script>
+const en=localStorage.getItem("lang")==="en";
+if(en){document.documentElement.lang="en";t.textContent="Enter the access password.";go.textContent="Continue";p.setAttribute("aria-label","Access password")}
+async function send(){go.disabled=true;e.textContent="";
+ try{const r=await fetch("/api/gate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:p.value})});const d=await r.json().catch(()=>({}));
+  if(r.ok){location.reload();return}e.textContent=en&&d.detail==="Špatné přístupové heslo."?"Wrong access password.":(typeof d.detail==="string"?d.detail:"Chyba")}
+ catch(x){e.textContent=en?"Server not responding":"Server neodpovídá"}go.disabled=false}
+go.onclick=send;p.onkeydown=ev=>{if(ev.key==="Enter")send()};
+</script></body></html>

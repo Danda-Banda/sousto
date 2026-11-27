@@ -1,0 +1,25 @@
+# tajemství a osobní data: NIKDY do gitu
+.env
+.secret_key
+data.db
+data.db-*
+*.db
+*.sqlite
+security.log
+*.log
+backups/
+
+# knihovny a cache
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# stahuje se zvlášť (viz README)
+static/zxing.min.js
+
+# systém a editory
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
