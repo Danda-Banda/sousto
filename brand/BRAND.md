@@ -35,6 +35,3 @@ Klidný a věcný, bez výčitek. Říká, co se stalo a co dál, ne co jsi udě
 
 ## Ověření originality
 Použité slovo „sousto“ existuje i v jiných oborech (film, restaurace, víno). Dvojice ou bez vysvětlení není běžný symbol, ale přesto před veřejným zveřejněním zkontroluj: TMview a EUIPO eSearch plus, databázi ÚPV, doménu a obrázkové vyhledávání (Google Lens, TinEye).
-
-## Licence značky
-Kód aplikace je pod licencí MIT. Název Sousto, logo Ou! a ikony pod ni nespadají: pro vlastní upravenou verzi nebo provoz pod jiným jménem použij vlastní název a logo.

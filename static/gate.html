@@ -14,18 +14,25 @@ body{background:var(--bg);color:var(--text);font:16px/1.4 ui-rounded,"SF Pro Rou
 input{font:inherit;width:100%;padding:14px 16px;border:0;border-radius:16px;background:var(--bg);color:var(--text)}
 button{font:inherit;width:100%;margin-top:12px;padding:15px;border:0;border-radius:999px;background:var(--ink);color:var(--ink-t);font-weight:700;cursor:pointer}
 button:active{transform:scale(.97)}button:disabled{opacity:.5}input:focus-visible,button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}#e{color:var(--p);margin:10px 0 0;min-height:1.2em}
+.al{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin-top:16px}.al button{width:auto;margin:0;min-width:44px;min-height:44px;padding:6px 12px;background:transparent;color:var(--muted);border:1px solid var(--line);font-size:.8rem}.al button.on{background:var(--ink);color:var(--ink-t);border-color:var(--ink)}
 @keyframes up{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
 </style></head><body>
 <div class="c"><h1><svg class="logo" viewBox="-10 -30 700 138" role="img" aria-label="Sousto"><path transform="translate(0 0)" d="M68 28C68 17 58 10 40 10C22 10 12 18 12 30C12 42 24 47 40 50C56 53 68 58 68 70C68 82 58 90 40 90C22 90 12 83 11 72" stroke="currentColor" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/><path transform="translate(108 0)" d="M10 50a40 40 0 1 0 80 0a40 40 0 1 0 -80 0" stroke="currentColor" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/><path transform="translate(236 0)" d="M10 10V50A40 40 0 0 0 90 50V10" stroke="#E5A500" style="stroke:var(--yolk)" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/><path transform="translate(364 0)" d="M68 28C68 17 58 10 40 10C22 10 12 18 12 30C12 42 24 47 40 50C56 53 68 58 68 70C68 82 58 90 40 90C22 90 12 83 11 72" stroke="currentColor" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/><path transform="translate(472 0)" d="M36 -12V66A24 24 0 0 0 60 90H66M10 10H66" stroke="currentColor" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/><path transform="translate(576 0)" d="M10 50a40 40 0 1 0 80 0a40 40 0 1 0 -80 0" stroke="currentColor" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/></svg></h1><p id="t">Zadej přístupové heslo.</p>
 <input id="p" type="password" autocomplete="current-password" aria-label="Přístupové heslo" autofocus>
-<p id="e" role="alert"></p><button id="go">Pokračovat</button></div>
+<p id="e" role="alert"></p><button id="go">Pokračovat</button><div class="al" id="al" translate="no"><button data-l="cs">CS</button><button data-l="en">EN</button><button data-l="sk">SK</button><button data-l="de">DE</button><button data-l="pl">PL</button></div></div>
 <script>
-const en=localStorage.getItem("lang")==="en";
-if(en){document.documentElement.lang="en";t.textContent="Enter the access password.";go.textContent="Continue";p.setAttribute("aria-label","Access password")}
+const D={cs:{t:"Zadej přístupové heslo.",b:"Pokračovat",a:"Přístupové heslo",w:"Špatné přístupové heslo.",s:"Server neodpovídá",x:"Chyba"},
+en:{t:"Enter the access password.",b:"Continue",a:"Access password",w:"Wrong access password.",s:"Server not responding",x:"Error"},
+sk:{t:"Zadaj prístupové heslo.",b:"Pokračovať",a:"Prístupové heslo",w:"Nesprávne prístupové heslo.",s:"Server neodpovedá",x:"Chyba"},
+de:{t:"Gib das Zugangspasswort ein.",b:"Weiter",a:"Zugangspasswort",w:"Falsches Zugangspasswort.",s:"Server antwortet nicht",x:"Fehler"},
+pl:{t:"Wpisz hasło dostępu.",b:"Dalej",a:"Hasło dostępu",w:"Błędne hasło dostępu.",s:"Serwer nie odpowiada",x:"Błąd"}};
+const nl=(navigator.language||"en").slice(0,2).toLowerCase();let lang=localStorage.getItem("lang")||(D[nl]?nl:"en");if(!D[lang])lang="en";const T=D[lang];
+document.documentElement.lang=lang;t.textContent=T.t;go.textContent=T.b;p.setAttribute("aria-label",T.a);
+document.querySelectorAll("#al button").forEach(b=>{b.classList.toggle("on",b.dataset.l===lang);b.onclick=()=>{localStorage.setItem("lang",b.dataset.l);location.reload()}});
 async function send(){go.disabled=true;e.textContent="";
  try{const r=await fetch("/api/gate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:p.value})});const d=await r.json().catch(()=>({}));
-  if(r.ok){location.reload();return}e.textContent=en&&d.detail==="Špatné přístupové heslo."?"Wrong access password.":(typeof d.detail==="string"?d.detail:"Chyba")}
- catch(x){e.textContent=en?"Server not responding":"Server neodpovídá"}go.disabled=false}
+  if(r.ok){location.reload();return}e.textContent=d.detail==="Špatné přístupové heslo."?T.w:(typeof d.detail==="string"&&lang==="cs"?d.detail:T.x)}
+ catch(x){e.textContent=T.s}go.disabled=false}
 go.onclick=send;p.onkeydown=ev=>{if(ev.key==="Enter")send()};
 </script></body></html>

@@ -244,7 +244,7 @@ def audit(event, request, extra=""):
 @app.middleware("http")
 async def guard(request: Request, call_next):
     try:
-        if int(request.headers.get("content-length") or 0) > 15_000_000:
+        if int(request.headers.get("content-length") or 0) > (60_000_000 if request.url.path == "/api/import" else 15_000_000):
             return JSONResponse({"detail": "Příliš velký požadavek."}, status_code=413)
     except ValueError:
         pass
@@ -338,7 +338,7 @@ def new_session(c, uid: int) -> str:
     token = secrets.token_urlsafe(32)
     c.execute("DELETE FROM sessions WHERE created < ?", (time.time() - 90 * 86400,))
     c.execute("DELETE FROM sessions WHERE user_id = ? AND token NOT IN "
-              "(SELECT token FROM sessions WHERE user_id = ? ORDER BY created DESC LIMIT 9)", (uid, uid))
+              "(SELECT token FROM sessions WHERE user_id = ? ORDER BY created DESC LIMIT 8)", (uid, uid))   # po vložení nové je jich nejvýše 9
     c.execute("INSERT INTO sessions VALUES (?,?,?)", (sess_hash(token), uid, time.time()))
     return token
 
@@ -1413,9 +1413,10 @@ def start_job(b64, prompt, thumb, lang, uid):
     USAGE[day_key] = USAGE.get(day_key, 0) + 1
     if USAGE[day_key] > int(os.getenv("DAILY_LIMIT", "60") or 60):
         raise HTTPException(429, "Denní limit analýz byl vyčerpán.")
-    if lang == "en":
-        prompt = (prompt.replace("krátký název česky", "short name in English").replace("krátká poznámka o nejistotě odhadu", "short note about the uncertainty")
-                  .replace("jednu krátkou větu česky", "one short sentence in English"))
+    if lang in LANG_NAMES:
+        ln = LANG_NAMES[lang]
+        prompt = (prompt.replace("krátký název česky", f"short name in {ln}").replace("krátká poznámka o nejistotě odhadu", f"short note about the uncertainty (in {ln})")
+                  .replace("jednu krátkou větu česky", f"one short sentence in {ln}"))
     jid = secrets.token_urlsafe(8)
     job = {"t": now, "uid": uid, "done": False, "result": None, "error": None, "v": 0}
     JOBS[jid] = job
@@ -1636,6 +1637,156 @@ def export(uid: int = Depends(current_user)):
     return Response(buf.getvalue(), media_type="text/csv; charset=utf-8")
 
 
+# ---------- úplná záloha: export a import ----------
+BACKUP_FORMAT = 1
+
+
+@app.get("/api/export/full")
+def export_full(photos: int = 1, uid: int = Depends(current_user)):
+    """Záloha všech dat účtu do JSON: jídla (i s náhledy, photos=0 je vynechá), voda, recepty, naučené porce, cíle.
+    Nikdy neobsahuje heslo, AI klíče, 2FA ani relace."""
+    st = load_settings(uid)
+    with db() as c:
+        meals = c.execute("SELECT day, ts, name, kcal, protein, carbs, sugar, fat, fiber, satfat, salt, items, thumb, health, fav "
+                          "FROM entries WHERE user_id = ? ORDER BY day, id", (uid,)).fetchall()
+        water = c.execute("SELECT day, SUM(ml) ml FROM water WHERE user_id = ? GROUP BY day HAVING SUM(ml) > 0 ORDER BY day", (uid,)).fetchall()
+        recipes = c.execute("SELECT name, portions, items FROM recipes WHERE user_id = ? ORDER BY id", (uid,)).fetchall()
+        corr = c.execute("SELECT name, ai, usr, ts FROM corrections WHERE user_id = ? ORDER BY id", (uid,)).fetchall()
+
+    def parse(t):
+        try:
+            v = json.loads(t or "[]")
+            return v if isinstance(v, list) else []
+        except ValueError:
+            return []
+    out = {"app": "sousto", "format": BACKUP_FORMAT, "exported": datetime.now().isoformat(timespec="seconds"),
+           "settings": {k: st[k] for k in ("profile", "custom", "glass") if k in st},
+           "meals": [{**{k: r[k] for k in ("day", "ts", "name", "kcal", "protein", "carbs", "sugar", "fat", "fiber", "satfat", "salt", "health", "fav")},
+                      "items": parse(r["items"]), "thumb": r["thumb"] if photos else None} for r in meals],
+           "water": [{"day": r["day"], "ml": r["ml"]} for r in water],
+           "recipes": [{"name": r["name"], "portions": r["portions"], "items": parse(r["items"])} for r in recipes],
+           "corrections": [{"name": r["name"], "ai": r["ai"], "usr": r["usr"], "ts": r["ts"]} for r in corr]}
+    return Response(json.dumps(out, ensure_ascii=False), media_type="application/json; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="sousto-backup-' + date.today().isoformat() + '.json"', "Cache-Control": "no-store"})
+
+
+@app.post("/api/import")
+def import_full(data: dict, request: Request, uid: int = Depends(current_user)):
+    """Obnova ze zálohy. Nic nemaže: jídla se přidají (duplicity se přeskočí), voda jen za dny bez záznamu, recept se stejným
+    názvem se přeskočí, cíle se převezmou jen do účtu, který žádné nemá. Každá položka se ověřuje jako při běžném přidání."""
+    key = "imp|" + str(uid)
+    check_rate(key, 6)
+    note_fail(key)
+    if not isinstance(data, dict) or data.get("app") != "sousto" or data.get("format") != BACKUP_FORMAT:
+        raise HTTPException(400, "Toto není záloha ze Sousta.")
+
+    def lst(name, limit):
+        v = data.get(name, [])
+        if not isinstance(v, list):
+            raise HTTPException(400, "Záloha je poškozená.")
+        if len(v) > limit:
+            raise HTTPException(400, "Záloha je příliš velká.")
+        return v
+    meals, water, recipes, corr = lst("meals", 50_000), lst("water", 20_000), lst("recipes", 200), lst("corrections", 400)
+    n = {"meals": 0, "duplicates": 0, "invalid": 0, "water_days": 0, "recipes": 0, "corrections": 0}
+    with db() as c:
+        have = {(r[0], r[1], r[2], round(r[3] or 0, 1)) for r in c.execute("SELECT day, ts, name, kcal FROM entries WHERE user_id = ?", (uid,))}
+        for x in meals:
+            try:
+                if not isinstance(x, dict) or not isinstance(x.get("day"), str):
+                    raise ValueError("meal")
+                th, ts = x.get("thumb"), x.get("ts")
+                d = clean_meal(MealIn(day=x["day"], name=str(x.get("name") or ""), kcal=to_float(x.get("kcal")), protein=to_float(x.get("protein")),
+                                      carbs=to_float(x.get("carbs")), fat=to_float(x.get("fat")), sugar=to_float(x.get("sugar")),
+                                      fiber=to_float(x.get("fiber")), satfat=to_float(x.get("satfat")), salt=to_float(x.get("salt")),
+                                      items=clean_items(x["items"]) if isinstance(x.get("items"), list) else [],
+                                      thumb=th if isinstance(th, str) and th else None, ts=ts if isinstance(ts, str) else None,
+                                      health=None if x.get("health") is None else to_float(x.get("health")), fav=1 if x.get("fav") else 0))
+            except Exception:
+                n["invalid"] += 1
+                continue
+            d["ts"] = d["ts"] or "12:00"
+            sig = (d["day"], d["ts"], d["name"], round(d["kcal"], 1))
+            if sig in have:
+                n["duplicates"] += 1
+                continue
+            have.add(sig)
+            c.execute("INSERT INTO entries (day, ts, name, kcal, protein, carbs, sugar, fat, items, thumb, health, fav, fiber, satfat, salt, user_id) "
+                      "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                      (d["day"], d["ts"], d["name"], d["kcal"], d["protein"], d["carbs"], d["sugar"], d["fat"], d["items"], d["thumb"],
+                       d["health"], d["fav"], d["fiber"], d["satfat"], d["salt"], uid))
+            n["meals"] += 1
+        # voda: jen za dny, kde zatím nic není (jinak by se započítala dvakrát)
+        wdays = {r[0] for r in c.execute("SELECT day FROM water WHERE user_id = ? GROUP BY day HAVING SUM(ml) > 0", (uid,))}
+        for x in water:
+            try:
+                day, ml = valid_day(x.get("day")), int(min(20000, float(x.get("ml"))))
+            except Exception:
+                continue
+            if ml > 0 and day not in wdays:
+                wdays.add(day)
+                c.execute("INSERT INTO water (user_id, day, ml) VALUES (?,?,?)", (uid, day, ml))
+                n["water_days"] += 1
+        # recepty: stejný název se přeskočí, nejvýše 200 na účet
+        names = {str(r[0]).lower() for r in c.execute("SELECT name FROM recipes WHERE user_id = ?", (uid,))}
+        for x in recipes:
+            try:
+                name = str(x.get("name") or "").strip()[:80]
+                items = clean_items(x.get("items") if isinstance(x.get("items"), list) else [])
+                portions = min(max(to_float(x.get("portions")), 0.5), 100.0)
+            except Exception:
+                continue
+            if not name or not items or name.lower() in names or len(names) >= 200:
+                continue
+            names.add(name.lower())
+            c.execute("INSERT INTO recipes (user_id, name, portions, items, created) VALUES (?,?,?,?,?)",
+                      (uid, name, portions, json.dumps(items, ensure_ascii=False), time.time()))
+            n["recipes"] += 1
+        # naučené porce
+        seen = {(r[0], r[1], r[2]) for r in c.execute("SELECT key, ai, usr FROM corrections WHERE user_id = ?", (uid,))}
+        keys = set()
+        for x in corr:
+            try:
+                k, ai, usr = norm_key(x.get("name")), to_float(x.get("ai")), to_float(x.get("usr"))
+            except Exception:
+                continue
+            if not k or not (3 <= ai <= 5000) or not (3 <= usr <= 5000) or (k, ai, usr) in seen:
+                continue
+            seen.add((k, ai, usr))
+            keys.add(k)
+            c.execute("INSERT INTO corrections (user_id, key, name, ai, usr, ts) VALUES (?,?,?,?,?,?)", (uid, k, str(x.get("name"))[:80], ai, usr, to_float(x.get("ts")) or time.time()))
+            n["corrections"] += 1
+        for k in keys:
+            c.execute("DELETE FROM corrections WHERE user_id = ? AND key = ? AND id NOT IN (SELECT id FROM corrections WHERE user_id = ? AND key = ? ORDER BY id DESC LIMIT 8)", (uid, k, uid, k))
+        c.execute("DELETE FROM corrections WHERE user_id = ? AND id NOT IN (SELECT id FROM corrections WHERE user_id = ? ORDER BY id DESC LIMIT 400)", (uid, uid))
+        # cíle a profil: jen do účtu, který je ještě nemá
+        row = c.execute("SELECT settings FROM users WHERE id = ?", (uid,)).fetchone()
+        try:
+            st = json.loads(row["settings"] or "{}") if row else {}
+        except ValueError:
+            st = {}
+        inc, n["settings"] = data.get("settings"), "none"
+        if isinstance(inc, dict):
+            if st.get("profile") or st.get("custom"):
+                n["settings"] = "kept"
+            else:
+                new = {}
+                if isinstance(inc.get("profile"), dict):
+                    try:
+                        new["profile"] = clean_profile(inc["profile"])
+                    except HTTPException:
+                        pass
+                if isinstance(inc.get("custom"), dict):
+                    new["custom"] = {k: int(round(min(GOAL_LIMITS[k][1], max(GOAL_LIMITS[k][0], to_float(v))))) for k, v in inc["custom"].items() if k in DEFAULT_GOALS and to_float(v) > 0}
+                if "glass" in inc:
+                    new["glass"] = int(min(1000, max(50, to_float(inc.get("glass")) or 250)))
+                if new:
+                    c.execute("UPDATE users SET settings = ? WHERE id = ?", (json.dumps({**st, **new}), uid))
+                    n["settings"] = "applied"
+    audit("import", request, "uid=" + str(uid) + " meals=" + str(n["meals"]) + " dup=" + str(n["duplicates"]) + " invalid=" + str(n["invalid"]))
+    return {"ok": True, **n}
+
+
 # ---------- databáze potravin (Open Food Facts, USDA) ----------
 def http_get(url, timeout=12, limit=5_000_000):
     if not url.startswith("https://"):
@@ -1737,6 +1888,15 @@ def barcode(code: str, uid: int = Depends(current_user)):
 
 # ---------- webová aplikace ----------
 STATIC = BASE_DIR / "static"
+LANG_NAMES = {"en": "English", "sk": "Slovak", "de": "German", "pl": "Polish"}   # jazyky rozhraní kromě češtiny
+
+
+@app.get("/i18n/{lang}.json")
+def i18n_pack(lang: str):
+    f = STATIC / "i18n" / f"{lang}.json"
+    if lang not in LANG_NAMES or not f.exists():
+        raise HTTPException(404, "Nenalezeno")
+    return FileResponse(f, media_type="application/json")
 STATIC_FILES = ("index.html", "gate.html", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "favicon.svg")
 
 
@@ -1780,19 +1940,26 @@ body{background:var(--bg);color:var(--text);font:16px/1.4 ui-rounded,"SF Pro Rou
 input{font:inherit;width:100%;padding:14px 16px;border:0;border-radius:16px;background:var(--bg);color:var(--text)}
 button{font:inherit;width:100%;margin-top:12px;padding:15px;border:0;border-radius:999px;background:var(--ink);color:var(--ink-t);font-weight:700;cursor:pointer}
 button:active{transform:scale(.97)}button:disabled{opacity:.5}#e{color:var(--p);margin:10px 0 0;min-height:1.2em}
+.al{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin-top:16px}.al button{width:auto;margin:0;min-width:44px;min-height:44px;padding:6px 12px;background:transparent;color:var(--muted);border:1px solid var(--line);font-size:.8rem}.al button.on{background:var(--ink);color:var(--ink-t);border-color:var(--ink)}
 @keyframes up{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
 </style></head><body>
 <div class="c"><h1><svg class="logo" viewBox="-10 -30 700 138" role="img" aria-label="Sousto"><path transform="translate(0 0)" d="M68 28C68 17 58 10 40 10C22 10 12 18 12 30C12 42 24 47 40 50C56 53 68 58 68 70C68 82 58 90 40 90C22 90 12 83 11 72" stroke="currentColor" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/><path transform="translate(108 0)" d="M10 50a40 40 0 1 0 80 0a40 40 0 1 0 -80 0" stroke="currentColor" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/><path transform="translate(236 0)" d="M10 10V50A40 40 0 0 0 90 50V10" stroke="#E5A500" style="stroke:var(--yolk)" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/><path transform="translate(364 0)" d="M68 28C68 17 58 10 40 10C22 10 12 18 12 30C12 42 24 47 40 50C56 53 68 58 68 70C68 82 58 90 40 90C22 90 12 83 11 72" stroke="currentColor" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/><path transform="translate(472 0)" d="M36 -12V66A24 24 0 0 0 60 90H66M10 10H66" stroke="currentColor" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/><path transform="translate(576 0)" d="M10 50a40 40 0 1 0 80 0a40 40 0 1 0 -80 0" stroke="currentColor" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/></svg></h1><p id="t">Zadej přístupové heslo.</p>
 <input id="p" type="password" autocomplete="current-password" aria-label="Přístupové heslo" autofocus>
-<p id="e"></p><button id="go">Pokračovat</button></div>
+<p id="e"></p><button id="go">Pokračovat</button><div class="al" id="al" translate="no"><button data-l="cs">CS</button><button data-l="en">EN</button><button data-l="sk">SK</button><button data-l="de">DE</button><button data-l="pl">PL</button></div></div>
 <script>
-const en=localStorage.getItem("lang")==="en";
-if(en){document.documentElement.lang="en";t.textContent="Enter the access password.";go.textContent="Continue";p.setAttribute("aria-label","Access password")}
+const D={cs:{t:"Zadej přístupové heslo.",b:"Pokračovat",a:"Přístupové heslo",w:"Špatné přístupové heslo.",s:"Server neodpovídá",x:"Chyba"},
+en:{t:"Enter the access password.",b:"Continue",a:"Access password",w:"Wrong access password.",s:"Server not responding",x:"Error"},
+sk:{t:"Zadaj prístupové heslo.",b:"Pokračovať",a:"Prístupové heslo",w:"Nesprávne prístupové heslo.",s:"Server neodpovedá",x:"Chyba"},
+de:{t:"Gib das Zugangspasswort ein.",b:"Weiter",a:"Zugangspasswort",w:"Falsches Zugangspasswort.",s:"Server antwortet nicht",x:"Fehler"},
+pl:{t:"Wpisz hasło dostępu.",b:"Dalej",a:"Hasło dostępu",w:"Błędne hasło dostępu.",s:"Serwer nie odpowiada",x:"Błąd"}};
+const nl=(navigator.language||"en").slice(0,2).toLowerCase();let lang=localStorage.getItem("lang")||(D[nl]?nl:"en");if(!D[lang])lang="en";const T=D[lang];
+document.documentElement.lang=lang;t.textContent=T.t;go.textContent=T.b;p.setAttribute("aria-label",T.a);
+document.querySelectorAll("#al button").forEach(b=>{b.classList.toggle("on",b.dataset.l===lang);b.onclick=()=>{localStorage.setItem("lang",b.dataset.l);location.reload()}});
 async function send(){go.disabled=true;e.textContent="";
  try{const r=await fetch("/api/gate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:p.value})});const d=await r.json().catch(()=>({}));
-  if(r.ok){location.reload();return}e.textContent=en&&d.detail==="Špatné přístupové heslo."?"Wrong access password.":(typeof d.detail==="string"?d.detail:"Chyba")}
- catch(x){e.textContent=en?"Server not responding":"Server neodpovídá"}go.disabled=false}
+  if(r.ok){location.reload();return}e.textContent=d.detail==="Špatné přístupové heslo."?T.w:(typeof d.detail==="string"&&lang==="cs"?d.detail:T.x)}
+ catch(x){e.textContent=T.s}go.disabled=false}
 go.onclick=send;p.onkeydown=ev=>{if(ev.key==="Enter")send()};
 </script></body></html>
 """

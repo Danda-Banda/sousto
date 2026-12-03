@@ -1,36 +1,52 @@
-# Přihlášení přes Google (volitelné)
+# Sign in with Google (optional)
 
-Funkce se zapne nastavením `GOOGLE_CLIENT_ID`. Bez něj se tlačítko vůbec nezobrazí.
+[Česky](GOOGLE_LOGIN.cs.md)
 
-## Nastavení (zdarma, bez platební karty)
+One-time setup, free, no payment card needed. Without `GOOGLE_CLIENT_ID` in `.env` the button is
+simply not shown and everything works with passwords.
 
-1. V [Google Cloud Console](https://console.cloud.google.com) vytvoř nový projekt.
-2. **APIs & Services > OAuth consent screen**: typ uživatele External, název aplikace, kontaktní e-mail. Stav nech *Testing* a v části *Test users* přidej e-maily, které se mají přihlašovat.
-3. **Credentials > Create credentials > OAuth client ID**: typ *Web application*.
-   - *Authorized JavaScript origins*: adresa, na které aplikaci otevíráš (`https://tvoje-adresa`, bez lomítka na konci; lokálně `http://localhost:8000`).
-   - *Authorized redirect URIs*: nevyplňuj, nejsou potřeba.
-4. Zkopíruj *Client ID* (končí na `.apps.googleusercontent.com`). *Client secret* nepotřebuješ.
-5. Do `.env` přidej:
+## Setup
 
+1. Open <https://console.cloud.google.com> and sign in. Create a new project (for example "Sousto").
+2. Go to **APIs & Services > OAuth consent screen** (or **Google Auth Platform**):
+   - User type: External. App name: Sousto. Support e-mail and contact: your e-mail.
+   - Leave the status on **Testing** and add the e-mail addresses that should be able to sign in
+     under **Test users**.
+3. Go to **APIs & Services > Credentials > Create credentials > OAuth client ID**:
+   - Application type: Web application. Name: Sousto.
+   - **Authorized JavaScript origins:** the address you open the app on, exactly as in the browser,
+     with https and no trailing slash, for example `https://your-machine.your-tailnet.ts.net`.
+     Add `http://localhost:8000` only if you also use it locally.
+   - **Authorized redirect URIs:** leave empty.
+   - Create, then copy the **Client ID** (it ends in `.apps.googleusercontent.com`). You do not
+     need the client secret.
+4. Add to `.env`:
    ```
-   GOOGLE_CLIENT_ID=zkopirovane-id.apps.googleusercontent.com
-   GOOGLE_ALLOWED_EMAILS=tvuj@example.com,dalsi@example.com
+   GOOGLE_CLIENT_ID=your-id.apps.googleusercontent.com
+   GOOGLE_ALLOWED_EMAILS=you@example.com,another@example.com
    ```
+   Setting `GOOGLE_ALLOWED_EMAILS` is recommended. Otherwise anyone who passes the site password can
+   create an account through Google while registration is open.
+5. Restart the server. The sign-in screen now shows the Google button.
 
-   `GOOGLE_ALLOWED_EMAILS` doporučuji vyplnit, jinak se může přes Google zaregistrovat kdokoli, kdo projde přístupovým heslem (při `REGISTRATION=open`).
-6. Restartuj server.
+## How it works
 
-## Jak to funguje
+- **Existing account:** sign in with your password, then Profile > Sign-in and security > Google >
+  Link. From then on the Google button is enough.
+- **New account:** with `REGISTRATION=open` the account is created at the first Google sign-in
+  (user name = e-mail). With `REGISTRATION=closed` Google creates no new accounts; only linked
+  accounts can sign in.
+- **Forgot your password:** sign in with Google, then Profile > Password > Change (or Set) and
+  confirm again with Google. Without Google use `python reset_password.py username new-password`
+  on the computer that runs the server. There is no e-mail reset because the server sends no e-mail.
+- Signing in with Google does not ask for Sousto's own 2FA code. Password sign-in still does.
+- You can unlink Google only on an account that has a password set.
 
-- Existující účet propojíš v **Profil > Přihlášení a zabezpečení > Google**. Pak stačí tlačítko Google.
-- Nový účet se přes Google založí jen při `REGISTRATION=open`.
-- Přihlášení přes Google se neptá na dvoufázové ověření aplikace (spoléhá na zabezpečení Google účtu).
-- Odpojit Google jde jen u účtu, který má nastavené heslo.
-- Zapomenuté heslo: přihlas se přes Google, v Profilu zvol *Heslo > Změnit* a potvrď přes Google. Server neposílá e-maily. Bez Googlu zbývá `python reset_password.py jmeno nove-heslo`.
+## If the button does not appear
 
-## Když tlačítko není vidět
-
-- `GOOGLE_CLIENT_ID` musí být v `.env` a server restartovaný.
-- Adresa v *Authorized JavaScript origins* se musí přesně shodovat s adresou v prohlížeči. Změna v konzoli se projeví po pár minutách.
-- Vypni blokátor reklam pro tuto stránku (blokuje `accounts.google.com`).
-- „Access blocked“ znamená, že e-mail není v seznamu *Test users*.
+- Check that `GOOGLE_CLIENT_ID` is in `.env` and that the server was restarted (`/api/version` must
+  contain `"google"`).
+- The origin in the Google console must match the browser address exactly (https, no trailing
+  slash). Changes in the console can take a few minutes.
+- Turn off ad blockers for the page; they block `accounts.google.com`.
+- "Access blocked" means your e-mail is not in the **Test users** list.
