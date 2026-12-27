@@ -1,11 +1,13 @@
 import base64
 import copy
 import csv
+import gzip
 import hashlib
 import hmac
 import io
 import ipaddress
 import json
+import math
 import os
 import re
 import secrets
@@ -14,13 +16,16 @@ import sqlite3
 import statistics
 import struct
 import unicodedata
+import subprocess
+import sys
+import shutil
 import threading
 import time
 import urllib.parse
 import urllib.request
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
-from contextlib import asynccontextmanager
-from datetime import date, datetime, timedelta
+from contextlib import asynccontextmanager, contextmanager
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -35,7 +40,8 @@ from pydantic import BaseModel
 
 load_dotenv()
 BASE_DIR = Path(__file__).parent
-DB_PATH = BASE_DIR / "data.db"
+DATA_DIR = Path(os.getenv("SOUSTO_DATA") or BASE_DIR)   # složka s daty (databáze, klíč, log); v Dockeru /data, jinak složka projektu
+DB_PATH = DATA_DIR / "data.db"
 SITE_PASSWORD = os.getenv("SITE_PASSWORD", "")
 REGISTRATION = os.getenv("REGISTRATION", "open").strip().lower()
 SHARED_AI = os.getenv("SHARED_AI", "0").strip() == "1"
@@ -46,6 +52,16 @@ UA = {"User-Agent": "Sousto-osobni-app/1.0"}
 ALLOW_PRIVATE_PROVIDERS = os.getenv("ALLOW_PRIVATE_PROVIDERS", "0").strip() == "1"
 MAX_UPLOAD = 12_000_000
 MAX_PIXELS = 40_000_000
+AUTO_BACKUP = os.getenv("AUTO_BACKUP", "").strip() == "1"          # noční záloha ze serveru (výchozí vypnuto)
+_abt = os.getenv("AUTO_BACKUP_TIME", "03:00").strip()
+AUTO_BACKUP_TIME = _abt if re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", _abt) else "03:00"
+BACKUP_COPY_DIR = os.getenv("BACKUP_COPY_DIR", "").strip()        # volitelná druhá složka pro kopii zálohy (jiný disk, WebDAV připojený jako disk)
+BACKUP_SCRIPT = BASE_DIR / "tools" / "backup.py"
+HEALTHCHECK_URL = os.getenv("HEALTHCHECK_URL", "").strip()        # adresa pro hlídání výpadku (např. healthchecks.io), server ji volá každých 5 minut
+try:
+    AI_IMAGE_PX = min(2048, max(512, int(os.getenv("AI_IMAGE_PX", "900"))))   # delší strana fotky, kterou uvidí model (výchozí 900)
+except ValueError:
+    AI_IMAGE_PX = 900
 CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
        "connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 if GOOGLE_CLIENT_ID:  # Google Identity Services potřebuje svůj skript, styl, iframe a spojení
@@ -58,13 +74,26 @@ def load_secret():
     s = os.getenv("SECRET_KEY", "").strip()
     if s:
         return s
-    f = BASE_DIR / ".secret_key"
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    f = DATA_DIR / ".secret_key"
     if not f.exists():
-        f.write_text(secrets.token_urlsafe(48), encoding="utf-8")
+        # klíč se napíše do dočasného souboru a zveřejní se jedním krokem (link selže, když už existuje), takže dva procesy
+        # nezačnou číst napůl napsaný soubor ani si navzájem klíč nepřepíšou
+        tmp = DATA_DIR / (".secret_key.%d.tmp" % os.getpid())
+        tmp.write_text(secrets.token_urlsafe(48), encoding="utf-8")
         try:
-            os.chmod(f, 0o600)
+            os.chmod(tmp, 0o600)
         except OSError:
             pass
+        try:
+            os.link(tmp, f)
+        except OSError:
+            pass
+        finally:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
     return f.read_text(encoding="utf-8").strip()
 
 
@@ -104,6 +133,18 @@ need_more: když z fotky nedokážeš jídlo spolehlivě určit (něco je zakryt
 PROMPT_TEXT = PROMPT.replace("Na fotce je jídlo.", "Uživatel popisuje, co snědl.").replace(
     "podle velikosti porce vůči talíři a příboru", "podle popisu (když množství chybí, odhadni běžnou porci)")
 
+API_VERSION = 47   # one constant: /api/version and the About text must match / jedna konstanta pro verzi
+
+
+def env_num(name, default, lo, hi, cast=float):
+    """Číslo z prostředí; špatný zápis nebo nekonečno vrátí výchozí hodnotu, výsledek se ořízne na <lo, hi>."""
+    try:
+        v = cast(os.getenv(name) or default)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    return min(hi, max(lo, v)) if math.isfinite(v) else default
+
+
 LABEL_PROMPT = """Na fotce je výživová etiketa potraviny. Přečti z ní hodnoty na 100 g (nebo 100 ml) a velikost porce.
 Odpověz POUZE jedním JSON objektem: {"name": "název produktu", "grams": 100, "kcal_per_100g": 0, "protein_per_100g": 0, "carbs_per_100g": 0, "sugar_per_100g": 0, "fat_per_100g": 0, "fiber_per_100g": 0, "satfat_per_100g": 0, "salt_per_100g": 0}
 satfat_per_100g jsou nasycené tuky, fiber_per_100g vláknina, salt_per_100g je sůl v gramech (když je uveden jen sodík, vynásob ho 2,5). grams je velikost uvedené porce v gramech (když není uvedena, dej 100). sugar_per_100g jsou cukry (z toho sacharidů). Čísla musí být čísla. Když etiketa není čitelná, dej nuly."""
@@ -117,7 +158,7 @@ def load_env_providers():
         model = os.getenv(f"PROVIDER{i}_MODEL", "").strip()
         if key and url and model:
             out.append({"name": os.getenv(f"PROVIDER{i}_NAME", model), "base_url": url, "api_key": key, "model": model,
-                        "timeout": float(os.getenv(f"PROVIDER{i}_TIMEOUT", "35") or 35), "trusted": True})
+                        "timeout": env_num(f"PROVIDER{i}_TIMEOUT", 35.0, 5.0, 300.0), "trusted": True})
     return out
 
 
@@ -135,10 +176,17 @@ TEST_B64 = _test_image()
 
 
 # ---------- databáze ----------
+@contextmanager
 def db():
+    """Spojení s databází: při úspěchu commit, při chybě rollback a v každém případě zavřít (dřív `with` spojení jen commitlo a nechalo otevřené).
+    Čekání na zámek (busy_timeout) je 15 s."""
     conn = sqlite3.connect(DB_PATH, timeout=15)
     conn.row_factory = sqlite3.Row
-    return conn
+    try:
+        with conn:
+            yield conn
+    finally:
+        conn.close()
 
 
 def init_db():
@@ -157,22 +205,57 @@ def init_db():
             CREATE TABLE IF NOT EXISTS corrections (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, key TEXT NOT NULL,
                 name TEXT NOT NULL, ai REAL NOT NULL, usr REAL NOT NULL, ts REAL NOT NULL);
             CREATE INDEX IF NOT EXISTS ix_corr_user_key ON corrections(user_id, key);
+            CREATE TABLE IF NOT EXISTS products (user_id INTEGER NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL, kcal REAL NOT NULL, protein REAL NOT NULL,
+                carbs REAL NOT NULL, fat REAL NOT NULL, sugar REAL, fiber REAL, satfat REAL, salt REAL, serving REAL, ts REAL NOT NULL, PRIMARY KEY (user_id, code));
             CREATE TABLE IF NOT EXISTS providers (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, name TEXT NOT NULL,
                 base_url TEXT NOT NULL, api_key TEXT NOT NULL, model TEXT NOT NULL, timeout REAL DEFAULT 35);""")
         cols = [r[1] for r in c.execute("PRAGMA table_info(entries)")]
         for col, typ in (("health", "REAL"), ("user_id", "INTEGER"), ("fav", "INTEGER"), ("sugar", "REAL"), ("fiber", "REAL"), ("satfat", "REAL"), ("salt", "REAL")):
             if col not in cols:
                 c.execute(f"ALTER TABLE entries ADD COLUMN {col} {typ}")
+        scols = [r[1] for r in c.execute("PRAGMA table_info(sessions)")]
+        for col, typ in (("label", "TEXT"), ("last_seen", "REAL")):
+            if col not in scols:
+                c.execute(f"ALTER TABLE sessions ADD COLUMN {col} {typ}")
         ucols = [r[1] for r in c.execute("PRAGMA table_info(users)")]
         for col, typ in (("totp_secret", "TEXT"), ("totp_on", "INTEGER DEFAULT 0"), ("totp_last", "INTEGER DEFAULT 0"), ("totp_rec", "TEXT"), ("iters", "INTEGER"), ("google_sub", "TEXT"), ("email", "TEXT"), ("pw_set", "INTEGER")):
             if col not in ucols:
                 c.execute(f"ALTER TABLE users ADD COLUMN {col} {typ}")
         c.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_users_google ON users(google_sub) WHERE google_sub IS NOT NULL")
+        for ix in ("CREATE INDEX IF NOT EXISTS ix_entries_user_day ON entries(user_id, day)",
+                   "CREATE INDEX IF NOT EXISTS ix_entries_user_fav ON entries(user_id, fav)",
+                   "CREATE INDEX IF NOT EXISTS ix_water_user_day ON water(user_id, day)",
+                   "CREATE INDEX IF NOT EXISTS ix_sessions_user ON sessions(user_id)",
+                   "CREATE INDEX IF NOT EXISTS ix_recipes_user ON recipes(user_id)",
+                   "CREATE INDEX IF NOT EXISTS ix_corrections_user_key ON corrections(user_id, key)",
+                   "CREATE INDEX IF NOT EXISTS ix_providers_user ON providers(user_id)"):
+            c.execute(ix)
         c.execute("DELETE FROM sessions WHERE created < ?", (time.time() - 90 * 86400,))
+
+
+PLACEHOLDER_PASSWORDS = {"change-me", "changeme", "change_me", "zmen-me", "zmenme", "password", "heslo", "admin", "sousto", "secret", "12345678", "123456789012"}
+MIN_PASSWORD = 12
+
+
+def password_problem(pw):
+    """Proč přístupové heslo nestačí (text), nebo None. Prázdné = bez brány, to se tu neřeší (jen pro lokální použití).
+    Stejná pravidla má tools/check_env.py, test hlídá, že se shodují."""
+    if not pw:
+        return None
+    if pw.strip().lower() in PLACEHOLDER_PASSWORDS:
+        return "SITE_PASSWORD je zástupný text, který zná každý. Nastav vlastní heslo. / SITE_PASSWORD is a placeholder everybody knows. Set your own."
+    if len(pw) < MIN_PASSWORD:
+        return f"SITE_PASSWORD má jen {len(pw)} znaků, potřebuje aspoň {MIN_PASSWORD} (doporučeno 16). / SITE_PASSWORD has {len(pw)} characters, at least {MIN_PASSWORD} are needed."
+    return None
 
 
 @asynccontextmanager
 async def lifespan(_app):
+    problem = password_problem(SITE_PASSWORD)
+    if problem and os.getenv("SOUSTO_ALLOW_WEAK_PASSWORD") != "1":
+        print("CHYBA: " + problem)
+        print("Server se nespustil. Uprav SITE_PASSWORD v souboru .env a spusť ho znovu. / The server did not start. Edit SITE_PASSWORD in .env and start again.")
+        raise RuntimeError(problem)
     init_db()
     miss = [f for f in STATIC_FILES if not (STATIC / f).exists()]
     if miss:
@@ -180,28 +263,65 @@ async def lifespan(_app):
     if not (STATIC / 'zxing.min.js').exists():
         print('TIP: chybi static/zxing.min.js (ctecka carovych kodu bez podpory prohlizece), stahni ho podle navodu.')
     if not SITE_PASSWORD:
-        print('VAROVANI: SITE_PASSWORD je prazdne, web nema pristupove heslo.')
-    elif len(SITE_PASSWORD) < 12:
-        print('VAROVANI: SITE_PASSWORD je kratke (doporuceno aspon 16 znaku).')
+        print('VAROVANI: SITE_PASSWORD je prazdne, web nema pristupove heslo (jen pro pouziti na tomto pocitaci).')
+    else:
+        print(f'Pristupove heslo nacteno ({len(SITE_PASSWORD)} znaku).')
     if REGISTRATION != 'closed':
         print('TIP: po zaregistrovani svych uctu nastav REGISTRATION=closed v .env.')
+    if AUTO_BACKUP or HEALTHCHECK_URL:
+        if AUTO_BACKUP:
+            print(f'Automaticka zaloha zapnuta: denne po {AUTO_BACKUP_TIME}' + (f', kopie do {BACKUP_COPY_DIR}' if BACKUP_COPY_DIR else '') + '.')
+        if HEALTHCHECK_URL:
+            print('Hlidani vypadku zapnuto (HEALTHCHECK_URL).')
+    threading.Thread(target=_background_loop, daemon=True).start()
     yield
 
 
 app = FastAPI(title="Sousto", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 FAILS, USAGE, JOBS = {}, {}, {}
+ACTIVE = {}                 # uživatel -> počet běžících AI volání
+RECENT_OPS = {}             # (uživatel, identifikátor operace) -> (čas, id jídla)
+OPS_LOCK = threading.Lock()
+AI_LOCK = threading.Lock()  # chrání USAGE a ACTIVE
 
 
 def to_float(v):
+    """Konečné nezáporné číslo, jinak 0 (nekonečno, NaN, záporné a nečíselné hodnoty = 0)."""
     try:
-        return max(0.0, float(v))
-    except (TypeError, ValueError):
+        f = float(v)
+    except (TypeError, ValueError, OverflowError):
         return 0.0
+    return f if math.isfinite(f) and f > 0 else 0.0
+
+
+def extract_json(text, key=None):
+    """První JSON objekt v odpovědi modelu. Text před ním i za ním nevadí. S `key` má přednost objekt, který ho obsahuje."""
+    if not isinstance(text, str):
+        raise ValueError("Odpověď modelu není text")
+    text = text[:200_000]
+    dec = json.JSONDecoder()
+    first = None
+    for n, mt in enumerate(re.finditer(r"\{", text)):
+        if n >= 200:
+            break
+        try:
+            obj, _ = dec.raw_decode(text, mt.start())
+        except (ValueError, RecursionError):
+            continue
+        if not isinstance(obj, dict):
+            continue
+        if key is None or key in obj:
+            return obj
+        if first is None:
+            first = obj
+    if first is not None:
+        return first
+    raise ValueError("Odpověď modelu neobsahuje JSON")
 
 
 # ---------- ochrana: limity, hlavičky, brána ----------
 LOOPBACK = ("127.0.0.1", "::1")
-AUDIT = BASE_DIR / "security.log"
+AUDIT = DATA_DIR / "security.log"
 
 
 def client_ip(request):
@@ -215,36 +335,115 @@ def client_ip(request):
     return host
 
 
+FAILS_LOCK = threading.Lock()
+
+
 def check_rate(key, limit=8):
     now = time.time()
-    if len(FAILS) > 5000:
-        for k in [k for k, v in FAILS.items() if not v or now - v[-1] > 900]:
-            FAILS.pop(k, None)
-    hits = [t for t in FAILS.get(key, []) if now - t < 900]
-    FAILS[key] = hits
-    if len(hits) >= limit:
-        raise HTTPException(429, "Příliš mnoho pokusů. Zkus to za 15 minut.")
+    with FAILS_LOCK:
+        if len(FAILS) > 5000:
+            for k in [k for k, v in FAILS.items() if not v or now - v[-1] > 900]:
+                FAILS.pop(k, None)
+        hits = [t for t in FAILS.get(key, []) if now - t < 900]
+        FAILS[key] = hits
+        if len(hits) >= limit:
+            raise HTTPException(429, "Příliš mnoho pokusů. Zkus to za 15 minut.")
 
 
 def note_fail(key):
-    FAILS.setdefault(key, []).append(time.time())
+    with FAILS_LOCK:
+        FAILS.setdefault(key, []).append(time.time())
 
 
 def audit(event, request, extra=""):
     """Zápis bezpečnostních událostí do security.log (bez hesel)."""
     try:
-        if AUDIT.exists() and AUDIT.stat().st_size > 2_000_000:
-            AUDIT.replace(BASE_DIR / "security.log.old")
+        if AUDIT.exists() and AUDIT.stat().st_size > 2_000_000:   # tři generace: security.log, .1, .2
+            for k in (2, 1):
+                src = AUDIT if k == 1 else DATA_DIR / "security.log.1"
+                if src.exists():
+                    src.replace(DATA_DIR / f"security.log.{k}")
         with AUDIT.open("a", encoding="utf-8") as f:
             f.write(f"{datetime.now().isoformat(timespec='seconds')} {event} ip={client_ip(request)} {extra}\n")
     except OSError:
         pass
 
 
+def body_limit_for(path):
+    """Nejvyšší velikost těla požadavku v bajtech: záloha (import) 60 MB, ostatní 15 MB."""
+    return 60_000_000 if path == "/api/import" else 15_000_000
+
+
+class BodyTooLarge(Exception):
+    pass
+
+
+class BodyLimit:
+    """Čistý ASGI obal, který počítá skutečné bajty těla za pochodu, ne jen hlavičku Content-Length.
+    Požadavek poslaný po částech (Transfer-Encoding: chunked) žádnou hlavičku nemá a samotná kontrola hlavičky ho nechala projít
+    celý do paměti. Při překročení limitu se aplikaci čtení těla přeruší a klient dostane 413, ať už aplikace
+    chybu přeložila na cokoli (FastAPI ji mění na 400)."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        limit = body_limit_for(scope.get("path", ""))
+        st = {"total": 0, "over": False, "started": False, "rejected": False}
+
+        async def reject():
+            if st["rejected"] or st["started"]:
+                return
+            st["rejected"] = True
+            body = json.dumps({"detail": "Příliš velký požadavek."}).encode()
+            await send({"type": "http.response.start", "status": 413, "headers": [
+                (b"content-type", b"application/json"), (b"content-length", str(len(body)).encode()), (b"connection", b"close"),
+                (b"x-content-type-options", b"nosniff"), (b"cache-control", b"no-store")]})
+            await send({"type": "http.response.body", "body": body})
+
+        for k, v in scope.get("headers", []):
+            if k == b"content-length":
+                try:
+                    if int(v) > limit:   # už hlavička říká, že je to moc: aplikace se vůbec nespustí
+                        st["over"] = True
+                        await reject()
+                        return
+                except ValueError:
+                    pass
+
+        async def counting_receive():
+            msg = await receive()
+            if msg["type"] == "http.request":
+                st["total"] += len(msg.get("body") or b"")
+                if st["total"] > limit:
+                    st["over"] = True
+                if st["over"]:
+                    raise BodyTooLarge()
+            return msg
+
+        async def guarded_send(msg):
+            if st["over"]:
+                await reject()   # cokoli aplikace po překročení limitu odpoví, nahradí se jedinou odpovědí 413
+                return
+            if msg["type"] == "http.response.start":
+                st["started"] = True
+            await send(msg)
+
+        try:
+            await self.app(scope, counting_receive, guarded_send)
+        except BodyTooLarge:
+            pass
+        if st["over"]:
+            await reject()
+
+
 @app.middleware("http")
 async def guard(request: Request, call_next):
     try:
-        if int(request.headers.get("content-length") or 0) > (60_000_000 if request.url.path == "/api/import" else 15_000_000):
+        if int(request.headers.get("content-length") or 0) > body_limit_for(request.url.path):
             return JSONResponse({"detail": "Příliš velký požadavek."}, status_code=413)
     except ValueError:
         pass
@@ -253,13 +452,16 @@ async def guard(request: Request, call_next):
     resp.headers["Referrer-Policy"] = "same-origin"
     resp.headers["X-Frame-Options"] = "DENY"
     resp.headers["Content-Security-Policy"] = CSP
-    resp.headers["Permissions-Policy"] = "microphone=(), geolocation=(), payment=()"
+    resp.headers["Permissions-Policy"] = "camera=(self), microphone=(), geolocation=(), payment=()"
     resp.headers["Cross-Origin-Opener-Policy"] = "same-origin-allow-popups" if GOOGLE_CLIENT_ID else "same-origin"
     if request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https":
         resp.headers["Strict-Transport-Security"] = "max-age=31536000"
     if request.url.path.startswith("/api/"):
         resp.headers["Cache-Control"] = "no-store"
     return resp
+
+
+app.add_middleware(BodyLimit)   # po guardu, takže běží jako první
 
 
 def _gate_msg(exp):
@@ -296,12 +498,11 @@ def gate(g: GateIn, request: Request):
         return {"ok": True}
     key = "gate|" + client_ip(request)
     check_rate(key, 10)
-    check_rate("gate|*", 100)
+    check_rate("gate|*", 1000)   # globální pojistka, jednotlivec je omezen limitem podle IP výše
     if len(g.password) > 500 or not secrets.compare_digest(g.password.encode(), SITE_PASSWORD.encode()):
         note_fail(key)
         note_fail("gate|*")
         audit("gate_fail", request)
-        time.sleep(1)
         raise HTTPException(403, "Špatné přístupové heslo.")
     audit("gate_ok", request)
     resp = JSONResponse({"ok": True})
@@ -333,20 +534,37 @@ def sess_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def new_session(c, uid: int) -> str:
+def ua_label(request) -> str:
+    """Krátký popis zařízení z hlavičky User-Agent (prohlížeč a systém), jen pro seznam zařízení."""
+    try:
+        ua = request.headers.get("user-agent", "") or ""
+    except Exception:
+        ua = ""
+    osn = next((n for p, n in ((r"iPhone", "iPhone"), (r"iPad", "iPad"), (r"Android", "Android"), (r"Windows", "Windows"),
+                               (r"Mac OS X|Macintosh", "macOS"), (r"CrOS", "ChromeOS"), (r"Linux", "Linux")) if re.search(p, ua)), "")
+    br = next((n for p, n in ((r"Edg/", "Edge"), (r"OPR/|Opera", "Opera"), (r"Firefox/|FxiOS", "Firefox"),
+                              (r"Chrome/|CriOS", "Chrome"), (r"Safari/", "Safari")) if re.search(p, ua)), "")
+    return " · ".join(x for x in (br, osn) if x) or "Neznámé zařízení"
+
+
+def new_session(c, uid: int, request=None) -> str:
     """Do databáze se ukládá jen otisk tokenu; únik data.db tedy neprozradí přihlášení."""
     token = secrets.token_urlsafe(32)
     c.execute("DELETE FROM sessions WHERE created < ?", (time.time() - 90 * 86400,))
     c.execute("DELETE FROM sessions WHERE user_id = ? AND token NOT IN "
               "(SELECT token FROM sessions WHERE user_id = ? ORDER BY created DESC LIMIT 8)", (uid, uid))   # po vložení nové je jich nejvýše 9
-    c.execute("INSERT INTO sessions VALUES (?,?,?)", (sess_hash(token), uid, time.time()))
+    now = time.time()
+    c.execute("INSERT INTO sessions (token, user_id, created, label, last_seen) VALUES (?,?,?,?,?)",
+              (sess_hash(token), uid, now, ua_label(request) if request is not None else "Neznámé zařízení", now))
     return token
 
 
 def current_user(request: Request, x_token: str = Header(default="")) -> int:
     require_gate(request)
     with db() as c:
-        r = c.execute("SELECT user_id, created FROM sessions WHERE token = ?", (sess_hash(x_token),)).fetchone()
+        r = c.execute("SELECT user_id, created, last_seen FROM sessions WHERE token = ?", (sess_hash(x_token),)).fetchone()
+        if r and time.time() - (r["last_seen"] or r["created"]) > 300:
+            c.execute("UPDATE sessions SET last_seen = ? WHERE token = ?", (time.time(), sess_hash(x_token)))   # zapisuje se nejvýše jednou za 5 minut
     if not r or time.time() - r["created"] > 90 * 86400:
         raise HTTPException(401, "Přihlas se")
     return r["user_id"]
@@ -358,6 +576,7 @@ def register(cr: Cred, request: Request):
         raise HTTPException(403, "Registrace je vypnutá.")
     reg_key = "reg|" + client_ip(request)
     check_rate(reg_key, 10)
+    note_fail(reg_key)   # počítá se každý pokus, i úspěšný: hromadné zakládání účtů z jedné adresy se zastaví
     name = cr.name.strip().lower()
     if not NAME_RE.fullmatch(name) or len(cr.password) < 8 or len(cr.password) > 200:
         raise HTTPException(400, "Jméno musí mít 3 až 40 znaků (písmena, číslice, mezera, tečka, @, pomlčka) a heslo 8 až 200 znaků.")
@@ -372,7 +591,7 @@ def register(cr: Cred, request: Request):
         if c.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 1:
             c.execute("UPDATE entries SET user_id = ? WHERE user_id IS NULL", (uid,))
         audit("register_ok", request, "name=" + json.dumps(name))
-        return {"token": new_session(c, uid), "name": name}
+        return {"token": new_session(c, uid, request), "name": name}
 
 
 @app.post("/api/auth/login", dependencies=[Depends(require_gate)])
@@ -392,9 +611,8 @@ def login(cr: Cred, request: Request):
             for k, _ in keys:
                 note_fail(k)
             audit("login_fail", request, "name=" + json.dumps(nm))
-            time.sleep(1)
             raise HTTPException(400, "Špatné jméno nebo heslo.")
-        if u["totp_on"]:
+        if False and u["totp_on"]:  # 2FA odebráno ve verzi 46
             if not cr.code.strip():
                 audit("login_need_2fa", request, "name=" + json.dumps(nm))
                 return {"need_2fa": True}
@@ -402,12 +620,11 @@ def login(cr: Cred, request: Request):
                 for k, _ in keys:
                     note_fail(k)
                 audit("login_2fa_fail", request, "name=" + json.dumps(nm))
-                time.sleep(1)
                 raise HTTPException(400, "Kód nesedí. Zkus nový kód z aplikace nebo záložní kód.")
         if (u["iters"] or LEGACY_ITERS) != PBKDF2_ITERS:
             c.execute("UPDATE users SET pw = ?, iters = ? WHERE id = ?", (hash_pw(cr.password, u["salt"]), PBKDF2_ITERS, u["id"]))
         audit("login_ok", request, "name=" + json.dumps(nm))
-        return {"token": new_session(c, u["id"]), "name": u["name"]}
+        return {"token": new_session(c, u["id"], request), "name": u["name"]}
 
 
 @app.post("/api/auth/logout")
@@ -415,6 +632,52 @@ def logout(x_token: str = Header(default="")):
     with db() as c:
         c.execute("DELETE FROM sessions WHERE token = ?", (sess_hash(x_token),))
     return {"ok": True}
+
+
+@app.get("/api/backup/status")
+def backup_status(uid: int = Depends(current_user)):
+    """Kdy naposledy proběhla hotová záloha (tools/backup.py) ve složce backups. Jen čte časy, nic neotevírá."""
+    last, n = None, 0
+    try:
+        for d in (DATA_DIR / "backups").iterdir():
+            db_f = d / "data.db"
+            if d.is_dir() and db_f.is_file():
+                n += 1
+                ts = db_f.stat().st_mtime
+                last = ts if last is None or ts > last else last
+    except OSError:
+        pass
+    return {"last": last, "count": n}
+
+
+@app.get("/api/sessions")
+def sessions_list(uid: int = Depends(current_user), x_token: str = Header(default="")):
+    """Zařízení, kde je účet přihlášený. Id je jen začátek otisku tokenu, k přihlášení nestačí."""
+    me = sess_hash(x_token)
+    with db() as c:
+        rows = c.execute("SELECT token, created, label, last_seen FROM sessions WHERE user_id = ? ORDER BY COALESCE(last_seen, created) DESC", (uid,)).fetchall()
+    return {"sessions": [{"id": r["token"][:12], "label": r["label"] or "Neznámé zařízení", "created": r["created"],
+                          "last_seen": r["last_seen"] or r["created"], "current": r["token"] == me} for r in rows]}
+
+
+@app.delete("/api/sessions/{sid}")
+def session_revoke(sid: str, request: Request, uid: int = Depends(current_user), x_token: str = Header(default="")):
+    if not re.fullmatch(r"[0-9a-f]{12}", sid):
+        raise HTTPException(404, "Zařízení nenalezeno.")
+    with db() as c:
+        n = c.execute("DELETE FROM sessions WHERE user_id = ? AND substr(token, 1, 12) = ?", (uid, sid)).rowcount
+    if not n:
+        raise HTTPException(404, "Zařízení nenalezeno.")
+    audit("session_revoke", request, "uid=" + str(uid))
+    return {"ok": True}
+
+
+@app.post("/api/sessions/revoke_others")
+def sessions_revoke_others(request: Request, uid: int = Depends(current_user), x_token: str = Header(default="")):
+    with db() as c:
+        n = c.execute("DELETE FROM sessions WHERE user_id = ? AND token <> ?", (uid, sess_hash(x_token))).rowcount
+    audit("session_revoke_others", request, "uid=" + str(uid) + " n=" + str(n))
+    return {"revoked": n}
 
 
 # ---------- dvoufázové ověření (TOTP, RFC 6238; jen standardní knihovna) ----------
@@ -459,22 +722,38 @@ def verify_second(c, u, code):
         cur = c.execute("UPDATE users SET totp_last = ? WHERE id = ? AND COALESCE(totp_last, 0) < ?", (st, u["id"], st))
         return cur.rowcount == 1
     if len(re.sub(r"[^a-z0-9]", "", code.lower())) == 8:
-        rec = json.loads(u["totp_rec"] or "[]")
+        orig = u["totp_rec"] or "[]"
+        rec = json.loads(orig)
         h = rec_hash(code)
         if h in rec:
             rec.remove(h)
-            c.execute("UPDATE users SET totp_rec = ? WHERE id = ?", (json.dumps(rec), u["id"]))
-            return True
+            # podmíněný zápis: platí jen když se seznam mezitím nezměnil, takže stejný kód neprojde dvakrát ani při souběhu
+            cur = c.execute("UPDATE users SET totp_rec = ? WHERE id = ? AND COALESCE(totp_rec, '[]') = ?", (json.dumps(rec), u["id"], orig))
+            return cur.rowcount == 1
     return False
 
 
 class TotpIn(BaseModel):
     code: str = ""
     password: str = ""
+    credential: str = ""  # čerstvé přihlášení přes Google (účet bez hesla)
 
 
 def _user_row(c, uid):
     return c.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
+
+
+def reauth_ok(u, password="", credential=""):
+    """Čerstvé potvrzení účtu před citlivou změnou (V-64): heslo, nebo u účtu bez hesla znovu přihlášení původním Googlem."""
+    if u["pw_set"] != 0:
+        return len(password) <= 1000 and secrets.compare_digest(hash_pw(password, u["salt"], u["iters"] or LEGACY_ITERS), u["pw"])
+    if not (credential and u["google_sub"] and GOOGLE_CLIENT_ID):
+        return False
+    try:
+        info = verify_google_credential(credential, "reauth", u["id"])
+    except HTTPException:
+        return False
+    return info["sub"] == u["google_sub"]
 
 
 @app.get("/api/2fa")
@@ -506,6 +785,10 @@ def twofa_enable(t: TotpIn, request: Request, uid: int = Depends(current_user), 
         u = _user_row(c, uid)
         if u["totp_on"]:
             raise HTTPException(409, "Dvoufázové ověření už je zapnuté.")
+        if not reauth_ok(u, t.password, t.credential):
+            note_fail(key)
+            audit("2fa_enable_reauth_fail", request, "uid=" + str(uid))
+            raise HTTPException(400, "Potvrď to heslem." if u["pw_set"] != 0 else "Potvrď to přihlášením přes Google.")
         secret = decrypt(u["totp_secret"] or "")
         if not secret:
             raise HTTPException(400, "Nejdřív začni nastavení znovu.")
@@ -529,11 +812,11 @@ def twofa_disable(t: TotpIn, request: Request, uid: int = Depends(current_user))
         u = _user_row(c, uid)
         if not u["totp_on"]:
             return {"ok": True}
-        pw_ok = len(t.password) <= 1000 and secrets.compare_digest(hash_pw(t.password, u["salt"], u["iters"] or LEGACY_ITERS), u["pw"])
+        # účet vytvořený přes Google nemá heslo (pw_set = 0): stačí platný kód
+        pw_ok = u["pw_set"] == 0 or (len(t.password) <= 1000 and secrets.compare_digest(hash_pw(t.password, u["salt"], u["iters"] or LEGACY_ITERS), u["pw"]))
         if not (pw_ok and verify_second(c, u, t.code)):
             note_fail(key)
             audit("2fa_disable_fail", request, "uid=" + str(uid))
-            time.sleep(1)
             raise HTTPException(400, "Heslo nebo kód nesedí.")
         c.execute("UPDATE users SET totp_on = 0, totp_secret = NULL, totp_rec = NULL, totp_last = 0 WHERE id = ?", (uid,))
     audit("2fa_off", request, "uid=" + str(uid))
@@ -555,7 +838,7 @@ def _b64u(s):
 def google_keys(force=False):
     now = time.time()
     with _GLOCK:
-        if _JWKS["keys"] and (now - _JWKS["at"] < 3600 or (force and now - _JWKS["at"] < 60)):
+        if _JWKS["keys"] and ((not force and now - _JWKS["at"] < 3600) or (force and now - _JWKS["at"] < 60)):   # vynucené obnovení nejvýš jednou za minutu
             return _JWKS["keys"]
         data = json.loads(http_get(GOOGLE_JWKS_URL, timeout=8, limit=200_000))
         keys = {}
@@ -566,6 +849,25 @@ def google_keys(force=False):
             raise ValueError("Google nevrátil klíče")
         _JWKS["keys"], _JWKS["at"] = keys, now
         return keys
+
+
+THROTTLE = {}
+THROTTLE_LOCK = threading.Lock()
+
+
+def throttle(key, n, seconds):
+    """Klouzavé okno: nejvýš n volání za `seconds` sekund na klíč, jinak 429. Pro služby, které volají cizí servery (hledání, čárové kódy)."""
+    now = time.time()
+    with THROTTLE_LOCK:
+        lst = [t for t in THROTTLE.get(key, []) if now - t < seconds]
+        if len(lst) >= n:
+            THROTTLE[key] = lst
+            raise HTTPException(429, "Příliš mnoho dotazů, zkus to za chvíli.")
+        lst.append(now)
+        THROTTLE[key] = lst
+        if len(THROTTLE) > 5000:
+            for k in [k for k, v in THROTTLE.items() if not v or now - v[-1] > 3600]:
+                THROTTLE.pop(k, None)
 
 
 def new_nonce(purpose, uid=None):
@@ -622,13 +924,17 @@ def free_name(c, email):
     if len(base) < 3:
         base = (base + "user")[:40]
     n = base
-    while c.execute("SELECT 1 FROM users WHERE name = ?", (n,)).fetchone():
+    for _ in range(50):
+        if not c.execute("SELECT 1 FROM users WHERE name = ?", (n,)).fetchone():
+            return n
         n = base[:34] + "-" + secrets.token_hex(2)
-    return n
+    return base[:30] + "-" + secrets.token_hex(4)
 
 
 class GoogleIn(BaseModel):
     credential: str = ""
+    password: str = ""  # propojení: současné heslo (V-64)
+    reauth: str = ""    # propojení u účtu bez hesla: čerstvé přihlášení původním Googlem
 
 
 @app.get("/api/auth/google/nonce", dependencies=[Depends(require_gate)])
@@ -653,7 +959,6 @@ def google_login(g: GoogleIn, request: Request):
     except HTTPException:
         note_fail(key)
         audit("google_fail", request, "")
-        time.sleep(1)
         raise
     if GOOGLE_ALLOWED and info["email"] not in GOOGLE_ALLOWED:
         audit("google_denied", request, "email=" + json.dumps(info["email"]))
@@ -674,7 +979,7 @@ def google_login(g: GoogleIn, request: Request):
                 c.execute("UPDATE entries SET user_id = ? WHERE user_id IS NULL", (uid,))
             created = True
         audit("google_login_ok", request, "name=" + json.dumps(name) + (" new" if created else ""))
-        return {"token": new_session(c, uid), "name": name, "created": created}
+        return {"token": new_session(c, uid, request), "name": name, "created": created}
 
 
 @app.post("/api/auth/google/link")
@@ -690,6 +995,10 @@ def google_link(g: GoogleIn, request: Request, uid: int = Depends(current_user))
     if GOOGLE_ALLOWED and info["email"] not in GOOGLE_ALLOWED:
         raise HTTPException(403, "Tento Google účet nemá povolený přístup.")
     with db() as c:
+        if not reauth_ok(_user_row(c, uid), g.password, g.reauth):
+            note_fail(key)
+            audit("google_link_reauth_fail", request, "uid=" + str(uid))
+            raise HTTPException(400, "Potvrď to heslem." if _user_row(c, uid)["pw_set"] != 0 else "Potvrď to přihlášením původním Google účtem.")
         if c.execute("SELECT 1 FROM users WHERE google_sub = ? AND id <> ?", (info["sub"], uid)).fetchone():
             raise HTTPException(409, "Tento Google účet už je propojený s jiným účtem.")
         c.execute("UPDATE users SET google_sub = ?, email = ? WHERE id = ?", (info["sub"], info["email"], uid))
@@ -733,7 +1042,6 @@ def change_password(t: PwChange, request: Request, uid: int = Depends(current_us
     def fail(msg):
         note_fail(key)
         audit("password_change_fail", request, "uid=" + str(uid))
-        time.sleep(1)
         raise HTTPException(400, msg)
 
     with db() as c:
@@ -754,7 +1062,7 @@ def change_password(t: PwChange, request: Request, uid: int = Depends(current_us
                 raise HTTPException(400, "Účet zatím nemá heslo. Potvrď změnu přes Google.")
             if not (len(t.old) <= 1000 and secrets.compare_digest(hash_pw(t.old, u["salt"], u["iters"] or LEGACY_ITERS), u["pw"])):
                 fail("Současné heslo nesedí.")
-            if u["totp_on"] and not verify_second(c, u, t.code):
+            if False and u["totp_on"] and not verify_second(c, u, t.code):  # 2FA odebráno
                 fail("Kód z aplikace nesedí.")
             if t.old == t.new:
                 raise HTTPException(400, "Nové heslo musí být jiné než současné.")
@@ -781,6 +1089,22 @@ def clean_items(items):
             d["src"] = str(it["src"])[:40]
         out.append(d)
     return out
+
+
+def load_items(raw):
+    """Položky z databáze: vždy seznam konečných nezáporných čísel (staré řádky mohly mít Infinity, NaN nebo záporné hodnoty)."""
+    try:
+        data = json.loads(raw or "[]")
+    except (ValueError, TypeError, RecursionError):
+        return []
+    return clean_items(data) if isinstance(data, list) else []
+
+
+def entry_out(r):
+    d = dict(r)
+    if "items" in d:
+        d["items"] = json.dumps(load_items(d["items"]), ensure_ascii=False, allow_nan=False)
+    return d
 
 
 def items_totals(items, mult=1.0):
@@ -810,10 +1134,27 @@ def recent_meals(uid: int = Depends(current_user)):
         if r["name"] in seen:
             continue
         seen.add(r["name"])
-        out.append(dict(r))
+        out.append(light_entry(r))
         if len(out) >= 25:
             break
     return {"items": out}
+
+
+def light_entry(r):
+    """Řádek jídla bez náhledu (asi 50 kB base64 na jídlo); `has_thumb` říká, že si ho klient může vyžádat přes /api/meals/{id}/thumb."""
+    d = entry_out(r)
+    d["has_thumb"] = bool(d.get("thumb"))
+    d["thumb"] = None
+    return d
+
+
+@app.get("/api/meals/{meal_id}/thumb")
+def meal_thumb(meal_id: int, uid: int = Depends(current_user)):
+    with db() as c:
+        r = c.execute("SELECT thumb FROM entries WHERE id = ? AND user_id = ?", (meal_id, uid)).fetchone()
+    if not r:
+        raise HTTPException(404, "Jídlo nenalezeno.")
+    return {"thumb": r["thumb"]}
 
 
 class CopyIn(BaseModel):
@@ -826,17 +1167,23 @@ class CopyIn(BaseModel):
 def copy_meals(b: CopyIn, uid: int = Depends(current_user)):
     fd, td = valid_day(b.from_day), valid_day(b.to_day)
     n = 0
+    where, args = "user_id = ? AND day = ?", [uid, fd]
+    if b.ids is not None:   # výběr se filtruje v SQL, ne až po ořezání na prvních N řádků
+        ids = [i for i in b.ids[:500] if isinstance(i, int)]
+        if not ids:
+            return {"copied": 0, "skipped": 0}
+        where += " AND id IN (%s)" % ",".join("?" * len(ids))
+        args += ids
     with db() as c:
-        rows = c.execute("SELECT * FROM entries WHERE user_id = ? AND day = ? ORDER BY id LIMIT 60", (uid, fd)).fetchall()
+        total = c.execute("SELECT COUNT(*) FROM entries WHERE " + where, args).fetchone()[0]
+        rows = c.execute("SELECT * FROM entries WHERE " + where + " ORDER BY id LIMIT 500", args).fetchall()
         for r in rows:
-            if b.ids is not None and r["id"] not in b.ids:
-                continue
             c.execute("INSERT INTO entries (day, ts, name, kcal, protein, carbs, sugar, fat, items, thumb, health, fav, fiber, satfat, salt, user_id) "
                       "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                       (td, r["ts"], r["name"], r["kcal"], r["protein"], r["carbs"], r["sugar"], r["fat"], r["items"], r["thumb"], r["health"], 0,
                        r["fiber"], r["satfat"], r["salt"], uid))
             n += 1
-    return {"copied": n}
+    return {"copied": n, "skipped": max(0, total - len(rows))}
 
 
 class RecipeIn(BaseModel):
@@ -852,7 +1199,7 @@ class RecipeAddIn(BaseModel):
 
 
 def recipe_view(r):
-    items = json.loads(r["items"] or "[]")
+    items = load_items(r["items"])
     per = items_totals(items, 1.0 / max(float(r["portions"]), 0.5))
     return {"id": r["id"], "name": r["name"], "portions": r["portions"], "items": items, "per_portion": {k: round(v, 1) for k, v in per.items()}}
 
@@ -881,6 +1228,23 @@ def create_recipe(b: RecipeIn, uid: int = Depends(current_user)):
     return {"id": rid}
 
 
+@app.put("/api/recipes/{rid}")
+def update_recipe(rid: int, b: RecipeIn, uid: int = Depends(current_user)):
+    name = b.name.strip()[:80]
+    items = clean_items(b.items)
+    if not name:
+        raise HTTPException(400, "Zadej název receptu.")
+    if not items:
+        raise HTTPException(400, "Recept potřebuje aspoň jednu surovinu.")
+    portions = min(max(to_float(b.portions), 0.5), 100.0)
+    with db() as c:
+        n = c.execute("UPDATE recipes SET name = ?, portions = ?, items = ? WHERE id = ? AND user_id = ?",
+                      (name, portions, json.dumps(items, ensure_ascii=False), rid, uid)).rowcount
+    if not n:
+        raise HTTPException(404, "Recept nenalezen.")
+    return {"ok": True}
+
+
 @app.delete("/api/recipes/{rid}")
 def delete_recipe(rid: int, uid: int = Depends(current_user)):
     with db() as c:
@@ -899,7 +1263,7 @@ def add_recipe(rid: int, b: RecipeAddIn, uid: int = Depends(current_user)):
         if not r:
             raise HTTPException(404, "Recept nenalezen.")
         k = min(max(to_float(b.portions), 0.25), 50.0) / max(float(r["portions"]), 0.5)
-        items = json.loads(r["items"] or "[]")
+        items = load_items(r["items"])
         scaled = [{**it, "grams": round(to_float(it.get("grams")) * k, 1)} for it in items]
         entry_insert(c, uid, day, ts, r["name"], items_totals(items, k), scaled)
     return {"ok": True}
@@ -929,9 +1293,9 @@ def add_corrections(b: CorrIn, uid: int = Depends(current_user)):
                 continue
             c.execute("INSERT INTO corrections (user_id, key, name, ai, usr, ts) VALUES (?,?,?,?,?,?)", (uid, key, str(it.get("name"))[:80], ai, usr, time.time()))
             c.execute("DELETE FROM corrections WHERE user_id = ? AND key = ? AND id NOT IN "
-                      "(SELECT id FROM corrections WHERE user_id = ? AND key = ? ORDER BY id DESC LIMIT 8)", (uid, key, uid, key))
+                      "(SELECT id FROM corrections WHERE user_id = ? AND key = ? ORDER BY ts DESC, id DESC LIMIT 8)", (uid, key, uid, key))
             n += 1
-        c.execute("DELETE FROM corrections WHERE user_id = ? AND id NOT IN (SELECT id FROM corrections WHERE user_id = ? ORDER BY id DESC LIMIT 400)", (uid, uid))
+        c.execute("DELETE FROM corrections WHERE user_id = ? AND id NOT IN (SELECT id FROM corrections WHERE user_id = ? ORDER BY ts DESC, id DESC LIMIT 400)", (uid, uid))
     return {"saved": n}
 
 
@@ -945,8 +1309,45 @@ def list_corrections(uid: int = Depends(current_user)):
     out = []
     for key, rs in groups.items():
         ratios = [min(max(x["usr"] / x["ai"], 0.2), 5.0) for x in rs[:5]]
-        out.append({"key": key, "name": rs[0]["name"], "n": len(rs), "ratio": round(statistics.median(ratios), 3)})
+        out.append({"key": key, "name": rs[0]["name"], "n": len(rs), "ratio": round(statistics.median(ratios), 3),
+                    "grams": round(statistics.median([x["usr"] for x in rs[:5]]))})   # obvyklá porce podle uživatele
     return {"items": sorted(out, key=lambda x: -x["n"])}
+
+
+PLATE_MIN, PLATE_MAX = 20, 32
+CALIB_MIN, CALIB_LAST = 10, 30     # kolik oprav je nejméně potřeba a z kolika posledních se počítá
+CALIB_LO, CALIB_HI = 0.8, 1.5
+
+
+def plate_note(uid):
+    """Věta pro prompt s měřítkem; prázdná, když uživatel průměr talíře nezadal."""
+    pl = load_settings(uid).get("plate")
+    if not pl:
+        return ""
+    return f"\n\nUživatel jí obvykle z talíře o průměru {int(pl)} cm. Pokud je na fotce talíř, použij to jako měřítko pro velikost porcí."
+
+
+def corr_shift(uid):
+    """Systematický posun: medián poměru (gramy podle uživatele / gramy podle AI) z posledních oprav. Počítá jen z položek, které uživatel opravil."""
+    with db() as c:
+        rows = c.execute("SELECT ai, usr FROM corrections WHERE user_id = ? ORDER BY id DESC LIMIT ?", (uid, CALIB_LAST)).fetchall()
+    if len(rows) < CALIB_MIN:
+        return {"n": len(rows), "factor": None}
+    f = statistics.median([min(max(r["usr"] / r["ai"], 0.2), 5.0) for r in rows])
+    return {"n": len(rows), "factor": round(min(CALIB_HI, max(CALIB_LO, f)), 2)}
+
+
+def calib_factor(uid):
+    """Faktor, kterým se mají násobit gramy z AI; None, když je korekce vypnutá, je málo oprav nebo je posun zanedbatelný."""
+    if not load_settings(uid).get("calib"):
+        return None
+    f = corr_shift(uid)["factor"]
+    return f if f and abs(f - 1) >= 0.02 else None
+
+
+@app.get("/api/corrections/shift")
+def corrections_shift(uid: int = Depends(current_user)):
+    return {**corr_shift(uid), "on": bool(load_settings(uid).get("calib"))}
 
 
 @app.delete("/api/corrections")
@@ -965,27 +1366,26 @@ GOAL_LIMITS = {"kcal": (800, 8000), "protein": (10, 500), "sugar": (0, 500), "fa
                "carbs": (20, 800), "fiber": (5, 100), "satfat": (1, 150), "salt": (1, 20)}
 
 
+def rnd(x):
+    """Zaokrouhlení půlek nahoru jako JS Math.round (Python round() zaokrouhluje půlky k sudému a výsledky by se lišily od prohlížeče)."""
+    return int(math.floor(x + 0.5))
+
+
 def targets(p):
-    """Doporučené denní cíle z údajů v dotazníku. Dospělí: Mifflin-St Jeor, do 18 let: rovnice WHO pro mládež (hubnutí je vypnuté)."""
-    teen = p["age"] < 18
-    goal = "maintain" if teen and p["goal"] == "lose" else p["goal"]
-    if teen:
-        bmr = (17.686 * p["weight"] + 658.2) if p["sex"] == "m" else (13.384 * p["weight"] + 692.6)
-        floor = 1800 if p["sex"] == "m" else 1600
-        prot_k = {"maintain": 1.3, "gain": 1.6}[goal]
-    else:
-        bmr = 10 * p["weight"] + 6.25 * p["height"] - 5 * p["age"] + (5 if p["sex"] == "m" else -161)
-        floor = 1500 if p["sex"] == "m" else 1200
-        prot_k = {"lose": 2.0, "maintain": 1.6, "gain": 1.8}[goal]
+    """Doporučené denní cíle z údajů v dotazníku (Mifflin-St Jeor). Jen pro dospělé: pod 18 let aplikace cíle nenastavuje."""
+    goal = p["goal"]
+    bmr = 10 * p["weight"] + 6.25 * p["height"] - 5 * p["age"] + (5 if p["sex"] == "m" else -161)
+    floor = 1500 if p["sex"] == "m" else 1200
+    prot_k = {"lose": 2.0, "maintain": 1.6, "gain": 1.8}[goal]
     adj = {"lose": 0.85, "maintain": 1.0, "gain": 1.1}[goal]
     kcal = max(floor, bmr * p["activity"] * adj)
     prot = p["weight"] * prot_k
     fat = kcal * 0.28 / 9
     carbs = max(50.0, (kcal - prot * 4 - fat * 9) / 4)
-    return {"kcal": int(round(kcal / 10) * 10), "protein": int(round(prot)), "fat": int(round(fat)),
-            "sugar": int(round(kcal * 0.10 / 4)), "water": int(min(4000, max(1500, round(p["weight"] * 35 / 250) * 250))),
-            "carbs": int(round(carbs)), "fiber": int(min(38, max(20, round(kcal * 14 / 1000)))),
-            "satfat": int(round(kcal * 0.10 / 9)), "salt": 5}
+    return {"kcal": rnd(kcal / 10) * 10, "protein": rnd(prot), "fat": rnd(fat),
+            "sugar": rnd(kcal * 0.10 / 4), "water": int(min(4000, max(1500, rnd(p["weight"] * 35 / 250) * 250))),
+            "carbs": rnd(carbs), "fiber": int(min(38, max(20, rnd(kcal * 14 / 1000)))),
+            "satfat": rnd(kcal * 0.10 / 9), "salt": 5}
 
 
 def clean_profile(pr):
@@ -994,8 +1394,10 @@ def clean_profile(pr):
                "weight": float(pr.get("weight")), "activity": float(pr.get("activity")), "goal": pr.get("goal")}
     except (TypeError, ValueError):
         raise HTTPException(400, "Vyplň věk, výšku a váhu čísly.")
-    if not (14 <= out["age"] <= 100):
-        raise HTTPException(400, "Věk musí být 14 až 100 let.")
+    if out["age"] < 18:
+        raise HTTPException(400, "Cíle počítáme jen od 18 let. Mladším doporučujeme poradit se s lékařem nebo dietologem.")
+    if not (18 <= out["age"] <= 100):
+        raise HTTPException(400, "Věk musí být 18 až 100 let.")
     if not (120 <= out["height"] <= 230):
         raise HTTPException(400, "Výška musí být 120 až 230 cm.")
     if not (30 <= out["weight"] <= 250):
@@ -1004,8 +1406,6 @@ def clean_profile(pr):
         raise HTTPException(400, "Vyber úroveň aktivity.")
     if out["goal"] not in ("lose", "maintain", "gain"):
         raise HTTPException(400, "Vyber cíl.")
-    if out["age"] < 18 and out["goal"] == "lose":
-        out["goal"] = "maintain"
     return out
 
 
@@ -1025,9 +1425,10 @@ def save_settings(uid, st):
 
 def settings_view(st):
     prof = st.get("profile")
-    rec = targets(prof) if prof else None
+    rec = targets(prof) if prof and prof.get("age", 0) >= 18 else None
     custom = {k: v for k, v in (st.get("custom") or {}).items() if k in DEFAULT_GOALS}
-    return {**DEFAULT_GOALS, **(rec or {}), **custom, "glass": st.get("glass", 250), "profile": prof, "recommended": rec, "custom": custom}
+    return {**DEFAULT_GOALS, **(rec or {}), **custom, "glass": st.get("glass", 250), "profile": prof, "recommended": rec, "custom": custom,
+            "plate": st.get("plate"), "calib": bool(st.get("calib")), "second": st.get("second", "always")}
 
 
 @app.get("/api/settings")
@@ -1039,7 +1440,6 @@ def get_settings(uid: int = Depends(current_user)):
 def put_profile(data: dict, uid: int = Depends(current_user)):
     st = load_settings(uid)
     st["profile"] = clean_profile(data)
-    st["custom"] = {}
     save_settings(uid, st)
     return settings_view(st)
 
@@ -1048,18 +1448,35 @@ def put_profile(data: dict, uid: int = Depends(current_user)):
 def put_settings(data: dict, uid: int = Depends(current_user)):
     st = load_settings(uid)
     custom = dict(st.get("custom") or {})
-    for k, v in (data.get("custom") or {}).items():
+    cu = data.get("custom") or {}
+    if not isinstance(cu, dict):
+        raise HTTPException(400, "Neplatná data.")
+    for k, v in cu.items():
         if k not in DEFAULT_GOALS:
             continue
-        n = to_float(v)
-        lo, hi = GOAL_LIMITS[k]
-        if n <= 0:
+        if v is None or v == "" or v is False:   # prázdné = vrátit doporučenou hodnotu
             custom.pop(k, None)
-        else:
-            custom[k] = int(round(min(hi, max(lo, n))))
+            continue
+        lo, hi = GOAL_LIMITS[k]
+        custom[k] = int(round(min(hi, max(lo, to_float(v)))))
     st["custom"] = custom
     if "glass" in data:
         st["glass"] = int(min(1000, max(50, to_float(data.get("glass")) or 250)))
+    if "plate" in data:   # průměr talíře v cm (měřítko pro odhad porcí); prázdné = smazat
+        v = data.get("plate")
+        if v is None or v == "" or v is False:
+            st.pop("plate", None)
+        else:
+            pl = to_float(v)
+            if not (PLATE_MIN <= pl <= PLATE_MAX):
+                raise HTTPException(400, "Průměr talíře musí být 20 až 32 cm.")   # PLATE_MIN a PLATE_MAX, text je pevný kvůli překladu
+            st["plate"] = int(round(pl))
+    if "calib" in data:
+        st["calib"] = bool(data.get("calib"))
+    if "second" in data:   # kdy volat druhého poskytovatele: vždy / jen u velkých nebo nejistých jídel / nikdy
+        if data.get("second") not in ("always", "uncertain", "never"):
+            raise HTTPException(400, "Neplatná volba.")
+        st["second"] = data["second"]
     save_settings(uid, st)
     return settings_view(st)
 
@@ -1181,36 +1598,42 @@ def test_provider(pid: int, uid: int = Depends(current_user)):
     def one(model):
         t = time.time()
         try:
-            r = ask({**p, "model": model}, TEST_B64, "Jakou barvu má tento obrázek? Odpověz jedním slovem.", lambda s: {"text": s.strip()[:40]})
+            r = ask({**p, "model": model}, TEST_B64, "Jakou barvu má tento obrázek? Odpověz jedním slovem.", lambda s: {"text": s.strip()[:40]}, time.time() + p["timeout"] + 5)
             return {"model": model, "ok": True, "sec": round(time.time() - t, 1), "text": r["text"]}
         except Exception as e:
             return {"model": model, "ok": False, "sec": round(time.time() - t, 1), "error": str(e)[:160]}
 
-    ex = ThreadPoolExecutor(max(1, len(models)))
-    futs = [ex.submit(one, m) for m in models]
-    done, _ = wait(futs, timeout=p["timeout"] + 10)
-    ex.shutdown(wait=False, cancel_futures=True)
+    ticket = ai_acquire(uid, 0)   # test nestojí kvótu, ale počítá se do souběhu
+    try:
+        ex = ThreadPoolExecutor(max(1, len(models)))
+        futs = [ex.submit(one, m) for m in models]
+        done, _ = wait(futs, timeout=p["timeout"] + 10)
+        ex.shutdown(wait=False, cancel_futures=True)
+    finally:
+        ai_release(ticket)
     return {"results": [f.result() if f in done else {"model": m, "ok": False, "error": "časový limit"} for f, m in zip(futs, models)]}
 
 
 # ---------- analýza jídla (více modelů, předběžný výsledek, databáze) ----------
 def parse_model_output(text: str) -> dict:
-    m = re.search(r"\{.*\}", text, re.S)
-    if not m:
-        raise ValueError("Odpověď modelu neobsahuje JSON")
-    data = json.loads(m.group(0))
-    items = [{"name": str(i.get("name", "?")).strip()[:40], "grams": to_float(i.get("grams")),
-              "kcal_per_100g": to_float(i.get("kcal_per_100g")), "protein_per_100g": to_float(i.get("protein_per_100g")),
-              "carbs_per_100g": to_float(i.get("carbs_per_100g")), "sugar_per_100g": to_float(i.get("sugar_per_100g")),
-              "fat_per_100g": to_float(i.get("fat_per_100g")), "fiber_per_100g": to_float(i.get("fiber_per_100g")),
-              "satfat_per_100g": to_float(i.get("satfat_per_100g")), "salt_per_100g": min(to_float(i.get("salt_per_100g")), 100.0),
-              "db_query": str(i.get("db_query", ""))[:80]}
-             for i in data.get("items", [])]
-    for it in items:
+    data = extract_json(text, "items")
+    raw = data.get("items")
+    items = []
+    for i in (raw if isinstance(raw, list) else [])[:60]:
+        if not isinstance(i, dict):
+            continue
+        it = {"name": str(i.get("name", "?")).strip()[:40] or "?", "grams": min(to_float(i.get("grams")), 5000.0),
+              "kcal_per_100g": min(to_float(i.get("kcal_per_100g")), 900.0)}
+        for k in ("protein", "carbs", "sugar", "fat", "fiber", "satfat", "salt"):
+            it[k + "_per_100g"] = min(to_float(i.get(k + "_per_100g")), 100.0)
+        it["db_query"] = str(i.get("db_query") or "")[:80]
+        if it["kcal_per_100g"] == 0 and it["protein_per_100g"] + it["carbs_per_100g"] + it["fat_per_100g"] > 0:
+            it["kcal_per_100g"] = min(900.0, 4 * it["protein_per_100g"] + 4 * it["carbs_per_100g"] + 9 * it["fat_per_100g"])   # model dal makra a zapomněl kcal
         if it["carbs_per_100g"] > 0:
             it["sugar_per_100g"] = min(it["sugar_per_100g"], it["carbs_per_100g"])
         it["satfat_per_100g"] = min(it["satfat_per_100g"], it["fat_per_100g"])
-    return {"items": items, "note": str(data.get("note", "")), "health": min(10.0, to_float(data.get("health_score"))),
+        items.append(it)
+    return {"items": items, "note": str(data.get("note", ""))[:1000], "health": min(10.0, to_float(data.get("health_score"))),
             "need_more": str(data.get("need_more") or "").strip()[:200]}
 
 
@@ -1229,7 +1652,7 @@ def prep_image(f):
         img = ImageOps.exif_transpose(im).convert("RGB")
     except Exception:
         raise HTTPException(400, "Soubor se nepodařilo načíst jako obrázek")
-    img.thumbnail((900, 900))
+    img.thumbnail((AI_IMAGE_PX, AI_IMAGE_PX))
     buf = io.BytesIO()
     img.save(buf, "JPEG", quality=80)
     th = img.copy()
@@ -1239,11 +1662,105 @@ def prep_image(f):
     return base64.b64encode(buf.getvalue()).decode(), "data:image/jpeg;base64," + base64.b64encode(tb.getvalue()).decode()
 
 
-def ask(p, b64, prompt, parser=None):
-    """Zeptá se poskytovatele. V p["model"] může být seznam modelů oddělený čárkou (zkouší se popořadě)."""
+ERR_TEXT = {
+    "auth": "Klíč AI poskytovatele nebyl přijat. Zkontroluj ho v Nastavení.",
+    "model": "Model nebo adresa API neexistuje. Zkontroluj název modelu a adresu v Nastavení.",
+    "request": "Poskytovatel AI požadavek odmítl, model možná nepodporuje fotky. Zkus jiný model.",
+    "rate": "Poskytovatel AI hlásí vyčerpaný limit nebo velké vytížení. Zkus to později.",
+    "network": "K poskytovateli AI se nepodařilo připojit. Zkontroluj internet na počítači s aplikací.",
+    "timeout": "Poskytovatel AI neodpověděl včas. Zkus to znovu.",
+    "server": "Poskytovatel AI má chybu na své straně. Zkus to později.",
+    "format": "Model odpověděl ve špatném formátu. Zkus to znovu nebo jiný model.",
+    "address": "Adresa AI poskytovatele není správná nebo není dostupná. Zkontroluj ji v Nastavení.",
+    "other": "Analýza selhala.",
+}
+KIND_ORDER = ["auth", "model", "request", "rate", "network", "timeout", "server", "format", "address", "other"]
+
+
+class AIError(Exception):
+    """Chyba AI volání s druhem (auth, model, request, rate, network, timeout, server, format, address, other)."""
+
+    def __init__(self, kind, msg=""):
+        super().__init__(msg)
+        self.kind = kind
+
+
+def classify_error(e):
+    if isinstance(e, AIError):
+        return e.kind
+    st = getattr(e, "status_code", None)
+    if isinstance(st, int):
+        if st in (401, 403):
+            return "auth"
+        if st == 404:
+            return "model"
+        if st in (400, 422):
+            return "request"
+        if st in (408, 504):
+            return "timeout"
+        if st == 429:
+            return "rate"
+        return "server" if st >= 500 else "other"
+    name = type(e).__name__
+    if "Timeout" in name or isinstance(e, TimeoutError):
+        return "timeout"
+    if "Connection" in name or isinstance(e, OSError):
+        return "network"
+    if isinstance(e, ValueError):
+        return "format"
+    return "other"
+
+
+def best_kind(kinds):
+    return next((k for k in KIND_ORDER if k in kinds), "other")
+
+
+def analyze_budget():
+    """Celkový čas na jednu analýzu v sekundách (ANALYZE_TIMEOUT, 20 až 300, výchozí 60)."""
+    return env_num("ANALYZE_TIMEOUT", 60.0, 20.0, 300.0)
+
+
+def ai_acquire(uid, cost=1):
+    """Jediná brána pro všechny AI požadavky (fotka, text, etiketa, test poskytovatele): souběh a denní kvóta na účet.
+    Kvóta se kontroluje před započtením, zamítnutý požadavek se nepočítá. Vrací lístek pro ai_release()."""
+    day = date.today().isoformat()
+    limit = env_num("DAILY_LIMIT", 60, 1, 100000, int)
+    with AI_LOCK:
+        for k in [k for k in USAGE if k[1] != day]:
+            USAGE.pop(k, None)
+        if ACTIVE.get(uid, 0) >= 3:
+            raise HTTPException(429, "Příliš mnoho běžících analýz, počkej chvíli.")
+        if cost and USAGE.get((uid, day), 0) + cost > limit:
+            raise HTTPException(429, "Denní limit analýz byl vyčerpán.")
+        if cost:
+            USAGE[(uid, day)] = USAGE.get((uid, day), 0) + cost
+        ACTIVE[uid] = ACTIVE.get(uid, 0) + 1
+    return (uid, day, cost)
+
+
+def ai_release(ticket, refund=False):
+    """Uvolní souběh a při neúspěchu vrátí započtenou kvótu."""
+    uid, day, cost = ticket
+    with AI_LOCK:
+        n = ACTIVE.get(uid, 0) - 1
+        if n > 0:
+            ACTIVE[uid] = n
+        else:
+            ACTIVE.pop(uid, None)
+        if refund and cost and (uid, day) in USAGE:
+            USAGE[(uid, day)] = max(0, USAGE[(uid, day)] - cost)
+
+
+def ask(p, b64, prompt, parser=None, deadline=None):
+    """Zeptá se poskytovatele. V p["model"] může být seznam modelů oddělený čárkou (zkouší se popořadě), vše do společného termínu `deadline`.
+    Při chybě klíče, sítě nebo limitu se další modely nezkoušejí (u stejného poskytovatele by nepomohly)."""
     parser = parser or parse_model_output
+    deadline = deadline or time.time() + analyze_budget()
     if not p.get("trusted"):
-        check_public_url(p["base_url"])
+        try:
+            check_public_url(p["base_url"])
+        except ValueError as e:
+            raise AIError("address", str(e))
     from openai import DefaultHttpxClient
     hooks = {"request": [lambda r: r.headers.pop("authorization", None)]} if p["api_key"].lower() in ("anonymous", "none") else {}
     extra = {"http_client": DefaultHttpxClient(follow_redirects=False, event_hooks=hooks)}
@@ -1251,7 +1768,7 @@ def ask(p, b64, prompt, parser=None):
     content = [{"type": "text", "text": prompt}]
     for im in (b64 if isinstance(b64, list) else ([b64] if b64 else [])):
         content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{im}"}})
-    errs = []
+    errs, kinds = [], []
     for model in [x.strip() for x in p["model"].split(",") if x.strip()]:
         kw = {}
         if "gpt-4" in model:
@@ -1259,8 +1776,14 @@ def ask(p, b64, prompt, parser=None):
         elif model.startswith("gemini"):
             kw["reasoning_effort"] = "low"
         for attempt in range(3):
+            left = deadline - time.time()
+            if left < 3:
+                errs.append(f"{model}: časový limit")
+                kinds.append("timeout")
+                break
             try:
-                resp = client.chat.completions.create(model=model, messages=[{"role": "user", "content": content}], **kw)
+                resp = client.chat.completions.create(model=model, messages=[{"role": "user", "content": content}],
+                                                      timeout=min(p.get("timeout") or 35, left), **kw)
                 if isinstance(resp, str):
                     raise ValueError(f"adresa {p['base_url']} nevrací JSON (je to adresa API, ne webové stránky?): {resp[:50]!r}")
                 r = parser(resp.choices[0].message.content or "")
@@ -1270,13 +1793,17 @@ def ask(p, b64, prompt, parser=None):
                 if "reasoning_effort" in kw and "reasoning" in str(e).lower():
                     kw.pop("reasoning_effort")
                     continue
-                if attempt < 2 and ("503" in str(e) or "high demand" in str(e) or "overloaded" in str(e).lower()):
-                    time.sleep(2 + attempt * 2)
+                kind = classify_error(e)
+                if attempt < 2 and kind == "server" and ("503" in str(e) or "high demand" in str(e) or "overloaded" in str(e).lower()):
+                    time.sleep(min(2 + attempt * 2, max(0.0, deadline - time.time() - 3)))
                     continue
                 errs.append(f"{model}: {str(e)[:90]}")
+                kinds.append(kind)
                 print("Model", model, "selhal:", e)
                 break
-    raise Exception("; ".join(errs))
+        if (kinds and kinds[-1] in ("auth", "network", "rate")) or deadline - time.time() < 3:
+            break
+    raise AIError(best_kind(kinds), "; ".join(errs))
 
 
 def consensus(ok):
@@ -1298,14 +1825,26 @@ def consensus(ok):
     return ok, base
 
 
-_usda_cache = {}
+_usda_cache = {}   # (dotaz, typy, počet) -> (čas, výsledek); nejvýš 500 položek a platnost 24 hodin
+USDA_CACHE_MAX, USDA_CACHE_TTL = 500, 86400
 
 
 def usda_cached(q, types, size):
     k = (q.lower(), types, size)
-    if k not in _usda_cache:
-        _usda_cache[k] = search_usda(q, types, size)
-    return _usda_cache[k]
+    now = time.time()
+    hit = _usda_cache.get(k)
+    if hit and now - hit[0] < USDA_CACHE_TTL:
+        return hit[1]
+    res = search_usda(q, types, size)
+    if res:   # prázdný výsledek (často chyba sítě) se neukládá, ať se příště zkusí znovu
+        if len(_usda_cache) >= USDA_CACHE_MAX:
+            for old in sorted(_usda_cache, key=lambda x: _usda_cache[x][0])[:USDA_CACHE_MAX // 5]:
+                _usda_cache.pop(old, None)
+        _usda_cache[k] = (now, res)
+    return res
+
+
+DB_VERIFY_TIMEOUT = 8.0
 
 
 def db_verify(items):
@@ -1334,35 +1873,195 @@ def db_verify(items):
                 if best[1].get(k) is not None:
                     it[k] = best[1][k]
             it["src"] = "USDA"
+            return it
+
+    if not items:
+        return
     ex = ThreadPoolExecutor(max(1, len(items)))
-    wait([ex.submit(one, it) for it in items], timeout=8)
+    futs = {ex.submit(one, dict(it)): n for n, it in enumerate(items)}   # vlákna pracují na kopiích
+    done, _ = wait(list(futs), timeout=DB_VERIFY_TIMEOUT)
     ex.shutdown(wait=False, cancel_futures=True)
+    for f in done:   # do položek se zapisuje jen tady, a jen z hotových výsledků (pozdní vlákno už nic nepřepíše)
+        try:
+            res = f.result()
+        except Exception:
+            res = None
+        if res:
+            items[futs[f]].update(res)
 
 
-def build(ok, errors, empty, thumb, pending, n_prov):
-    info = {"failed": errors, "configured": n_prov, "pending": pending}
+def kcal_range(kcal, spread):
+    """Odhad, v jakém rozmezí asi leží skutečné kalorie. Heuristika podle studií o odhadu porcí z fotek:
+    jednotlivé jídlo bývá mimo o desítky procent a modely porce spíš podceňují, takže horní mez je dál než dolní.
+    Šířku zužuje shoda modelů (spread); u jednoho modelu se počítá s ±30 %. Pro drobnosti rozsah nemá smysl."""
+    if not kcal or kcal < 50:
+        return None
+    rel = 0.30 if spread is None else min(0.45, max(0.15, 0.15 + 0.8 * spread))
+    r10 = lambda x: int(round(x / 10.0)) * 10
+    return {"low": r10(kcal * (1 - 0.7 * rel)), "high": r10(kcal * (1 + rel))}
+
+
+def build(ok, errors, empty, thumb, pending, n_prov, verify=True, calib=None):
+    """verify=False: rychlý první výsledek hned z odpovědi modelu (hodnoty z USDA se doplní dalším sestavením)."""
+    info = {"failed": errors, "configured": n_prov, "pending": pending, "verifying": not verify}
     if not ok:
         return {"items": [], "note": "", "thumb": thumb, "health": 0, "estimates": [], "spread": None, "need_more": "", **info}
     ok = copy.deepcopy(ok)
     all_tots = [total(r) for _, r in ok]
-    mean_all = sum(all_tots) / len(all_tots)
-    spread = (max(all_tots) - min(all_tots)) / mean_all if len(ok) > 1 and mean_all > 0 else None
+    before = {id(r): total(r) for _, r in ok}   # součty před úpravou porce v consensus()
     kept, base = consensus(ok)
-    db_verify(base["items"])
+    kt = [before[id(r)] for _, r in kept]
+    mean_kept = sum(kt) / len(kt)
+    spread = (max(kt) - min(kt)) / mean_kept if len(kept) > 1 and mean_kept > 0 else None   # jen z modelů, které se opravdu použily
+    if calib:   # posun podle uživatelových oprav (volitelné): gramy × faktor
+        for it in base["items"]:
+            it["grams"] = round(to_float(it.get("grams")) * calib, 1)
+    if verify:
+        db_verify(base["items"])
     needs = [r.get("need_more", "") for _, r in kept if r.get("need_more")]
     need_more = needs[0] if needs and len(needs) * 2 >= len(kept) else ""
     return {"items": base["items"], "note": base["note"], "need_more": need_more, "thumb": thumb, "health": sum(r["health"] for _, r in kept) / len(kept),
             "estimates": [round(t) for t in all_tots], "spread": spread, "models": [n for n, _ in kept],
-            "verified": sum(1 for i in base["items"] if i.get("src")), **info}
+            "verified": sum(1 for i in base["items"] if i.get("src")), "range": kcal_range(total(base), spread), "calibrated": calib, **info}
 
 
-def run_job(job, provs, b64, prompt, thumb):
+def _nth_sunday(y, mo, n):
+    d = date(y, mo, 1)
+    return d + timedelta(days=(6 - d.weekday()) % 7 + 7 * (n - 1))
+
+
+def _pt_offset(u):
+    """Posun pacifického času od UTC v hodinách (-8 zima, -7 léto; USA: 2. neděle v březnu až 1. neděle v listopadu v 2:00). Bez knihovny tzdata."""
+    start = datetime(u.year, 3, _nth_sunday(u.year, 3, 2).day, 10, tzinfo=timezone.utc)
+    end = datetime(u.year, 11, _nth_sunday(u.year, 11, 1).day, 9, tzinfo=timezone.utc)
+    return -7 if start <= u < end else -8
+
+
+def gemini_reset_utc(now):
+    """Kdy se obnoví denní limit Gemini: půlnoc pacifického času (UTC datetime)."""
+    u = now.astimezone(timezone.utc)
+    local = u + timedelta(hours=_pt_offset(u))
+    mid = datetime(local.year, local.month, local.day, tzinfo=timezone.utc) + timedelta(days=1)
+    cands = [mid - timedelta(hours=o) for o in (-8, -7)]
+    return min(c for c in cands if c > u and _pt_offset(c) == (-8 if c == cands[0] else -7))
+
+
+def backup_due(now, at, have_today, last_try):
+    """Je na řadě noční záloha? now = místní čas serveru, at = "HH:MM"."""
+    if have_today:
+        return False
+    hh, mm = int(at[:2]), int(at[3:])
+    if now < now.replace(hour=hh, minute=mm, second=0, microsecond=0):
+        return False
+    return not (last_try and now - last_try < timedelta(hours=1))
+
+
+def _prune_backups(folder, keep=14):
+    old = sorted(p for p in folder.glob("sousto-*") if p.is_dir() and re.fullmatch(r"sousto-\d{4}-\d{2}-\d{2}", p.name))[:-keep]
+    for p in old:
+        shutil.rmtree(p, ignore_errors=True)
+
+
+def auto_backup_once():
+    """Spustí tools/backup.py (stejná logika jako ruční záloha) a volitelně zkopíruje výsledek do BACKUP_COPY_DIR. Vrací (ok, text), nikdy nevyhodí výjimku."""
     try:
+        env = dict(os.environ, SOUSTO_DATA=str(DATA_DIR))
+        r = subprocess.run([sys.executable, str(BACKUP_SCRIPT)], capture_output=True, text=True, timeout=600, env=env)
+    except (OSError, subprocess.SubprocessError) as e:
+        print("Automatická záloha selhala:", str(e)[:200])
+        return False, str(e)[:200]
+    out = ((r.stdout or "") + (r.stderr or "")).strip()[-300:]
+    if r.returncode != 0:
+        print("Automatická záloha selhala (kód %s): %s" % (r.returncode, out))
+        return False, out
+    if BACKUP_COPY_DIR:
+        try:
+            name = "sousto-" + date.today().isoformat()
+            dst = Path(BACKUP_COPY_DIR)
+            dst.mkdir(parents=True, exist_ok=True)
+            tmp = dst / (name + ".tmp")
+            shutil.rmtree(tmp, ignore_errors=True)
+            shutil.copytree(DATA_DIR / "backups" / name, tmp)
+            shutil.rmtree(dst / name, ignore_errors=True)
+            tmp.rename(dst / name)
+            _prune_backups(dst)
+        except OSError as e:
+            print("Kopie zálohy do BACKUP_COPY_DIR selhala:", str(e)[:200])
+            return True, out + " (kopie do druhé složky selhala)"
+    return True, out
+
+
+def ping_health(url, timeout=10):
+    """GET na hlídací adresu. Vrací True/False, nikdy nevyhodí výjimku ani neblokuje déle než timeout."""
+    if not re.match(r"https?://", url or "", re.I):
+        return False
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as r:
+            r.read(1)
+            return r.status < 400
+    except Exception:
+        return False
+
+
+def _background_loop():
+    last_try, last_ping = None, 0.0
+    while True:
+        time.sleep(30)
+        try:
+            now = datetime.now()
+            if AUTO_BACKUP:
+                have = (DATA_DIR / "backups" / ("sousto-" + now.date().isoformat()) / "data.db").is_file()
+                if backup_due(now, AUTO_BACKUP_TIME, have, last_try):
+                    last_try = now
+                    auto_backup_once()
+            if HEALTHCHECK_URL and time.time() - last_ping >= 300:
+                last_ping = time.time()
+                ping_health(HEALTHCHECK_URL)
+        except Exception as e:
+            print("Úloha na pozadí:", str(e)[:200])
+
+
+JOB_WAIT_MAX = 15.0     # nejdéle tolik sekund drží server dotaz na stav úlohy (long-poll)
+JOB_WAIT_CONC = 8        # nejvýš tolik současně čekajících dotazů (každý zabírá vlákno)
+JOB_WAITING = 0
+_jw_lock = threading.Lock()
+
+
+def touch_job(job, done=False):
+    """Zvýší verzi úlohy (nebo ji dokončí) a probudí čekající dotazy."""
+    cv = job.get("cv")
+    if cv is None:
+        if done:
+            job["done"] = True
+        else:
+            job["v"] += 1
+        return
+    with cv:
+        if done:
+            job["done"] = True
+        else:
+            job["v"] += 1
+        cv.notify_all()
+
+
+def uncertain_meal(r):
+    """Velké nebo nejisté jídlo, u kterého se vyplatí druhý názor: nad 600 kcal, 5 a více položek nebo model žádá další fotku."""
+    return total(r) >= 600 or len(r["items"]) >= 5 or bool(r.get("need_more"))
+
+
+def run_job(job, provs, b64, prompt, thumb, ticket=None):
+    ok, errors, kinds, empty = [], [], [], False
+    try:
+        t0 = time.time()
+        calib = calib_factor(job["uid"]) if job.get("uid") else None
+        budget = analyze_budget()
+        mode = load_settings(job["uid"]).get("second", "always") if job.get("uid") and len(provs) > 1 else "always"
         ex = ThreadPoolExecutor(len(provs))
-        pend = {ex.submit(ask, p, b64, prompt): p for p in provs}
-        ok, errors, empty = [], [], False
-        t0, first = time.time(), None
-        hard = max(p.get("timeout") or 35 for p in provs) + 5
+        first_provs, deferred = (provs, []) if mode == "always" else (provs[:1], list(provs[1:]))
+        n_used = len(provs)
+        pend = {ex.submit(ask, p, b64, prompt, None, t0 + budget): p for p in first_provs}
+        first = None
+        hard = budget + 2   # ask() končí o něco dřív a vrátí srozumitelnou chybu
         while pend:
             limit = hard if first is None else min(hard, (first - t0) + 40)
             left = t0 + limit - time.time()
@@ -1381,20 +2080,48 @@ def run_job(job, provs, b64, prompt, thumb):
                     else:
                         empty = True
                 except Exception as e:
-                    errors.append(f"{p['name']}: {str(e)[:200]}")
+                    kind = classify_error(e)
+                    kinds.append(kind)
+                    errors.append(f"{p['name']}: {ERR_TEXT[kind]}")   # klientovi jen kategorie, podrobnosti (adresy, části klíčů) jen do logu
+                    print("AI chyba", p["name"], kind, str(e)[:300])
+            if deferred and not pend:   # první poskytovatel doběhl: druhý jen jako záloha při selhání, nebo u velkého či nejistého jídla
+                if not ok or (mode == "uncertain" and uncertain_meal(ok[0][1])):
+                    for p in deferred:
+                        pend[ex.submit(ask, p, b64, prompt, None, t0 + budget)] = p
+                else:
+                    n_used -= len(deferred)
+                deferred = []
             if ok and pend:
-                job["result"] = build(ok, errors, empty, thumb, len(pend), len(provs))
-                job["v"] += 1
+                job["result"] = build(ok, errors, empty, thumb, len(pend), n_used, verify=False, calib=calib)
+                touch_job(job)
         for p in pend.values():
             errors.append(f"{p['name']}: časový limit")
+            kinds.append("timeout")
         ex.shutdown(wait=False, cancel_futures=True)
-        job["result"] = build(ok, errors, empty, thumb, 0, len(provs))
-        job["v"] += 1
+        if ok:   # nejdřív odhad z modelu, ověření v USDA (až několik sekund) se doplní hned potom
+            job["result"] = build(ok, errors, empty, thumb, 0, n_used, verify=False, calib=calib)
+            touch_job(job)
+        job["result"] = build(ok, errors, empty, thumb, 0, n_used, calib=calib)
+        touch_job(job)
         if not ok and not empty:
-            job["error"] = "Žádný model neodpověděl. " + " | ".join(errors)
+            job["error"] = ERR_TEXT[best_kind(kinds)]
+            if best_kind(kinds) == "rate" and any("generativelanguage.googleapis.com" in (p.get("base_url") or "") for p in provs):
+                job["reset"] = gemini_reset_utc(datetime.now(timezone.utc)).astimezone().strftime("%H:%M")   # místní čas serveru
     except Exception as e:
         job["error"] = str(e)[:300]
-    job["done"] = True
+    finally:
+        if ticket:
+            ai_release(ticket, refund=bool(job.get("error")))   # za neúspěšnou analýzu se kvóta vrací
+        touch_job(job, done=True)
+
+
+def localize_prompt(prompt, lang):
+    """Jazyk výstupu modelu podle jazyka rozhraní (čeština zůstává zdrojem)."""
+    if lang in LANG_NAMES:
+        ln = LANG_NAMES[lang]
+        prompt = (prompt.replace("krátký název česky", f"short name in {ln}").replace("krátká poznámka o nejistotě odhadu", f"short note about the uncertainty (in {ln})")
+                  .replace("jednu krátkou větu česky", f"one short sentence in {ln}").replace("název produktu", f"product name in {ln}"))
+    return prompt
 
 
 def start_job(b64, prompt, thumb, lang, uid):
@@ -1404,32 +2131,48 @@ def start_job(b64, prompt, thumb, lang, uid):
     now = time.time()
     for k in [k for k, j in JOBS.items() if now - j["t"] > 900]:
         JOBS.pop(k, None)
-    if len(JOBS) > 200 or sum(1 for j in JOBS.values() if j["uid"] == uid and not j["done"]) >= 3:
+    if len(JOBS) > 200:
         raise HTTPException(429, "Příliš mnoho běžících analýz, počkej chvíli.")
-    today = date.today().isoformat()
-    for k in [k for k in USAGE if k[1] != today]:
-        USAGE.pop(k, None)
-    day_key = (uid, today)
-    USAGE[day_key] = USAGE.get(day_key, 0) + 1
-    if USAGE[day_key] > int(os.getenv("DAILY_LIMIT", "60") or 60):
-        raise HTTPException(429, "Denní limit analýz byl vyčerpán.")
-    if lang in LANG_NAMES:
-        ln = LANG_NAMES[lang]
-        prompt = (prompt.replace("krátký název česky", f"short name in {ln}").replace("krátká poznámka o nejistotě odhadu", f"short note about the uncertainty (in {ln})")
-                  .replace("jednu krátkou větu česky", f"one short sentence in {ln}"))
+    ticket = ai_acquire(uid, 1)
+    prompt = localize_prompt(prompt, lang)
     jid = secrets.token_urlsafe(8)
-    job = {"t": now, "uid": uid, "done": False, "result": None, "error": None, "v": 0}
+    job = {"t": now, "uid": uid, "done": False, "result": None, "error": None, "v": 0, "cv": threading.Condition()}
     JOBS[jid] = job
-    threading.Thread(target=run_job, args=(job, provs, b64, prompt, thumb), daemon=True).start()
+    try:
+        threading.Thread(target=run_job, args=(job, provs, b64, prompt, thumb, ticket), daemon=True).start()
+    except Exception:
+        JOBS.pop(jid, None)
+        ai_release(ticket, refund=True)
+        raise
     return {"job": jid}
 
 
 @app.get("/api/job/{jid}")
-def get_job(jid: str, uid: int = Depends(current_user)):
+def get_job(jid: str, since: int = -1, wait: int = 0, uid: int = Depends(current_user)):
+    """Stav úlohy. S wait=1 a since=<v> server drží dotaz, dokud se verze nezvýší nebo úloha nedoběhne (nejdéle JOB_WAIT_MAX s)."""
+    global JOB_WAITING
     j = JOBS.get(jid)
     if not j or j["uid"] != uid:
         raise HTTPException(404, "Úloha nenalezena")
-    return {"done": j["done"], "result": j["result"], "error": j["error"], "v": j["v"]}
+    cv = j.get("cv")
+    if wait and cv is not None and not j["done"] and j["v"] <= since:
+        with _jw_lock:
+            slot = JOB_WAITING < JOB_WAIT_CONC
+            if slot:
+                JOB_WAITING += 1
+        if slot:   # když je čekajících moc, odpoví se hned a klient to zkusí znovu (jako dřív)
+            try:
+                end = time.monotonic() + JOB_WAIT_MAX
+                with cv:
+                    while not j["done"] and j["v"] <= since:
+                        left = end - time.monotonic()
+                        if left <= 0:
+                            break
+                        cv.wait(left)
+            finally:
+                with _jw_lock:
+                    JOB_WAITING -= 1
+    return {"done": j["done"], "result": j["result"], "error": j["error"], "v": j["v"], "reset": j.get("reset")}
 
 
 @app.post("/api/analyze")
@@ -1437,7 +2180,7 @@ def analyze(photo: UploadFile = File(...), extra: list[UploadFile] | None = File
             uid: int = Depends(current_user)):
     b64, thumb = prep_image(photo.file)
     imgs = [b64] + [prep_image(f.file)[0] for f in (extra or [])[:4]]
-    prompt = PROMPT + (f"\n\nUpřesnění od uživatele (ber v potaz): {hint[:300]}" if hint else "")
+    prompt = PROMPT + (f"\n\nUpřesnění od uživatele (ber v potaz): {hint[:300]}" if hint else "") + plate_note(uid)
     if len(imgs) > 1:
         prompt += f"\n\nPřiloženo je {len(imgs)} fotek téhož jídla (první je hlavní, ostatní jsou ingredience nebo jiný úhel). Použij je všechny a need_more nech prázdné, pokud už jídlo poznáš."
     return start_job(imgs if len(imgs) > 1 else b64, prompt, thumb, lang, uid)
@@ -1452,33 +2195,54 @@ def analyze_text(data: dict, uid: int = Depends(current_user)):
 
 
 def parse_label(text):
-    mt = re.search(r"\{.*\}", text, re.S)
-    if not mt:
-        raise ValueError("Odpověď neobsahuje JSON")
-    d = json.loads(mt.group(0))
-    carbs = to_float(d.get("carbs_per_100g"))
-    sugar = to_float(d.get("sugar_per_100g"))
-    return {"name": str(d.get("name") or "Produkt z etikety").strip()[:50], "grams": to_float(d.get("grams")) or 100,
-            "kcal_per_100g": to_float(d.get("kcal_per_100g")), "protein_per_100g": to_float(d.get("protein_per_100g")),
+    d = extract_json(text, "kcal_per_100g")
+    carbs = min(to_float(d.get("carbs_per_100g")), 100.0)
+    sugar = min(to_float(d.get("sugar_per_100g")), 100.0)
+    return {"name": str(d.get("name") or "Produkt z etikety").strip()[:50], "grams": min(to_float(d.get("grams")) or 100, 5000.0),
+            "kcal_per_100g": min(to_float(d.get("kcal_per_100g")), 900.0), "protein_per_100g": min(to_float(d.get("protein_per_100g")), 100.0),
             "carbs_per_100g": carbs, "sugar_per_100g": min(sugar, carbs) if carbs > 0 else sugar,
-            "fat_per_100g": to_float(d.get("fat_per_100g")), "fiber_per_100g": to_float(d.get("fiber_per_100g")),
-            "satfat_per_100g": to_float(d.get("satfat_per_100g")), "salt_per_100g": min(to_float(d.get("salt_per_100g")), 100.0), "src": "etiketa"}
+            "fat_per_100g": min(to_float(d.get("fat_per_100g")), 100.0), "fiber_per_100g": min(to_float(d.get("fiber_per_100g")), 100.0),
+            "satfat_per_100g": min(to_float(d.get("satfat_per_100g")), 100.0), "salt_per_100g": min(to_float(d.get("salt_per_100g")), 100.0), "src": "etiketa"}
 
 
 @app.post("/api/analyze_label")
-def analyze_label(photo: UploadFile = File(...), uid: int = Depends(current_user)):
+def analyze_label(photo: UploadFile = File(...), lang: str = Form("cs"), uid: int = Depends(current_user)):
     provs = effective_providers(uid)
     if not provs:
         raise HTTPException(409, "Nemáš nastavený žádný AI klíč. Přidej ho v Nastavení.")
     b64, thumb = prep_image(photo.file)
-    errors = []
-    for p in provs:
-        try:
-            it = ask(p, b64, LABEL_PROMPT, parse_label)
-            if it["kcal_per_100g"] > 0:
-                return {"item": it, "thumb": thumb}
-        except Exception as e:
-            errors.append(f"{p['name']}: {str(e)[:100]}")
+    ticket = ai_acquire(uid, 1)   # etiketa jde stejnou branou jako ostatní analýzy
+    found, errors = None, []
+    try:
+        deadline = time.time() + analyze_budget()
+        prompt = localize_prompt(LABEL_PROMPT, lang)
+        ex = ThreadPoolExecutor(len(provs))
+        pend = {ex.submit(ask, p, b64, prompt, parse_label, deadline): p for p in provs}   # poskytovatelé paralelně, vyhraje první čitelný výsledek
+        while pend and found is None:
+            left = deadline + 2 - time.time()
+            if left <= 0:
+                break
+            done, _ = wait(list(pend), timeout=left, return_when=FIRST_COMPLETED)
+            if not done:
+                break
+            for f in done:
+                p = pend.pop(f)
+                try:
+                    it = f.result()
+                    if it["kcal_per_100g"] > 0 and found is None:
+                        found = it
+                    elif it["kcal_per_100g"] <= 0:
+                        errors.append(f"{p['name']}: bez hodnot")
+                except Exception as e:
+                    errors.append(f"{p['name']}: {ERR_TEXT[classify_error(e)]}")
+                    print("AI chyba (etiketa)", p["name"], classify_error(e), str(e)[:300])
+        for p in pend.values():
+            errors.append(f"{p['name']}: časový limit")
+        ex.shutdown(wait=False, cancel_futures=True)
+    finally:
+        ai_release(ticket, refund=found is None)
+    if found is not None:
+        return {"item": found, "thumb": thumb}
     raise HTTPException(422, "Etiketu se nepodařilo přečíst. Vyfoť ji ostře a celou. " + " | ".join(errors))
 
 
@@ -1490,7 +2254,7 @@ class MealIn(BaseModel):
     protein: float
     carbs: float
     fat: float
-    items: list[dict] = []
+    items: list[dict] | None = None   # None = u úpravy beze změny, u nového jídla prázdný seznam
     thumb: str | None = None
     health: float | None = None
     fav: int | None = None
@@ -1499,6 +2263,7 @@ class MealIn(BaseModel):
     fiber: float | None = None
     satfat: float | None = None
     salt: float | None = None
+    op: str | None = None   # klientský identifikátor operace (ochrana proti dvojímu uložení)
 
 
 DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -1506,13 +2271,18 @@ TS_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 THUMB_RE = re.compile(r"^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$")
 
 
+DAY_MIN, DAY_MAX = date(2000, 1, 1), date(2100, 12, 31)
+
+
 def valid_day(d):
     if not isinstance(d, str) or not DAY_RE.fullmatch(d):
         raise HTTPException(400, "Neplatné datum.")
     try:
-        date.fromisoformat(d)
+        dt = date.fromisoformat(d)
     except ValueError:
         raise HTTPException(400, "Neplatné datum.")
+    if not DAY_MIN <= dt <= DAY_MAX:
+        raise HTTPException(400, "Datum je mimo povolený rozsah.")
     return d
 
 
@@ -1524,34 +2294,58 @@ def clean_meal(m):
     ts = m.ts or None
     if ts is not None and not TS_RE.fullmatch(ts):
         raise HTTPException(400, "Neplatný čas.")
-    items = json.dumps(m.items[:60], ensure_ascii=False)
+    items = json.dumps(clean_items(m.items or []), ensure_ascii=False, allow_nan=False)
     if len(items) > 40_000:
         raise HTTPException(400, "Příliš dlouhý seznam surovin.")
     return {"day": valid_day(m.day) if m.day else date.today().isoformat(), "ts": ts, "name": m.name.strip()[:120] or "Jídlo",
             "kcal": min(to_float(m.kcal), 20000.0), "protein": min(to_float(m.protein), 2000.0), "carbs": min(to_float(m.carbs), 5000.0),
             "sugar": min(to_float(m.sugar), 5000.0), "fat": min(to_float(m.fat), 2000.0), "items": items,
             "fiber": min(to_float(m.fiber), 1000.0), "satfat": min(to_float(m.satfat), 1000.0), "salt": min(to_float(m.salt), 200.0), "thumb": thumb,
-            "health": None if m.health is None else min(10.0, to_float(m.health)), "fav": int(bool(m.fav))}
+            "health": None if m.health is None else min(10.0, to_float(m.health)), "fav": None if m.fav is None else int(bool(m.fav))}
 
 
 @app.post("/api/meals")
 def add_meal(m: MealIn, uid: int = Depends(current_user)):
     d = clean_meal(m)
-    with db() as c:
-        c.execute("INSERT INTO entries (day, ts, name, kcal, protein, carbs, sugar, fat, items, thumb, health, fav, fiber, satfat, salt, user_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    op = (m.op or "")[:64]
+    with OPS_LOCK:
+        if op:
+            now = time.time()
+            for k in [k for k, v in RECENT_OPS.items() if now - v[0] > 600]:
+                RECENT_OPS.pop(k, None)
+            hit = RECENT_OPS.get((uid, op))
+            if hit:   # stejná operace do 10 minut (dvojité klepnutí, opakovaný požadavek) = stejné jídlo, ne další
+                return {"ok": True, "id": hit[1], "duplicate": True}
+        with db() as c:
+            cur = c.execute("INSERT INTO entries (day, ts, name, kcal, protein, carbs, sugar, fat, items, thumb, health, fav, fiber, satfat, salt, user_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                   (d["day"], d["ts"] or datetime.now().strftime("%H:%M"), d["name"], d["kcal"], d["protein"], d["carbs"],
-                   d["sugar"], d["fat"], d["items"], d["thumb"], d["health"], d["fav"], d["fiber"], d["satfat"], d["salt"], uid))
-    return {"ok": True}
+                   d["sugar"], d["fat"], d["items"], d["thumb"], d["health"], d["fav"] or 0, d["fiber"], d["satfat"], d["salt"], uid))
+        if op:
+            RECENT_OPS[(uid, op)] = (time.time(), cur.lastrowid)
+    return {"ok": True, "id": cur.lastrowid}
 
 
 @app.put("/api/meals/{meal_id}")
 def update_meal(meal_id: int, m: MealIn, uid: int = Depends(current_user)):
+    """Úprava jídla. Co klient neuvede (`day`, `ts`, `items`, `thumb`, `health`, `sugar`, `fiber`, `satfat`, `salt`, `fav`), zůstane, jak bylo;
+    prázdný řetězec v `thumb` náhled smaže. Oblíbené se řídí názvem: hvězdičku z oblíbeného jídla odebere všem jídlům stejného
+    názvu, úprava neoblíbeného jídla ostatním oblíbeným nesahá."""
     d = clean_meal(m)
+    new_day = valid_day(m.day) if m.day else None
     with db() as c:
-        c.execute("UPDATE entries SET name=?, ts=COALESCE(?, ts), kcal=?, protein=?, carbs=?, sugar=?, fat=?, items=?, thumb=COALESCE(?, thumb), health=?, fav=?, fiber=?, satfat=?, salt=? WHERE id=? AND user_id=?",
-                  (d["name"], d["ts"], d["kcal"], d["protein"], d["carbs"], d["sugar"], d["fat"], d["items"], d["thumb"], d["health"], d["fav"], d["fiber"], d["satfat"], d["salt"], meal_id, uid))
-        if not d["fav"]:
-            c.execute("UPDATE entries SET fav = 0 WHERE user_id = ? AND name = ?", (uid, d["name"]))
+        old = c.execute("SELECT name, fav FROM entries WHERE id = ? AND user_id = ?", (meal_id, uid)).fetchone()
+        if not old:
+            raise HTTPException(404, "Jídlo nenalezeno.")
+        fav = old["fav"] if d["fav"] is None else d["fav"]
+        keep = lambda field, val: None if getattr(m, field) is None else val
+        c.execute("UPDATE entries SET name=?, day=COALESCE(?, day), ts=COALESCE(?, ts), kcal=?, protein=?, carbs=?, sugar=COALESCE(?, sugar), fat=?, "
+                  "items=COALESCE(?, items), thumb=CASE WHEN ? THEN NULL ELSE COALESCE(?, thumb) END, health=COALESCE(?, health), fav=?, "
+                  "fiber=COALESCE(?, fiber), satfat=COALESCE(?, satfat), salt=COALESCE(?, salt) WHERE id=? AND user_id=?",
+                  (d["name"], new_day, d["ts"], d["kcal"], d["protein"], d["carbs"], keep("sugar", d["sugar"]), d["fat"], keep("items", d["items"]),
+                   1 if m.thumb == "" else 0, d["thumb"], d["health"], fav, keep("fiber", d["fiber"]), keep("satfat", d["satfat"]), keep("salt", d["salt"]),
+                   meal_id, uid))
+        if old["fav"] and not fav:
+            c.execute("UPDATE entries SET fav = 0 WHERE user_id = ? AND name = ?", (uid, old["name"]))
     return {"ok": True}
 
 
@@ -1560,13 +2354,15 @@ def list_meals(day: str | None = None, uid: int = Depends(current_user)):
     day = valid_day(day) if day else date.today().isoformat()
     with db() as c:
         rows = c.execute("SELECT * FROM entries WHERE day = ? AND user_id = ? ORDER BY id DESC", (day, uid)).fetchall()
-    return {"day": day, "items": [dict(r) for r in rows]}
+    return {"day": day, "items": [entry_out(r) for r in rows]}
 
 
 @app.delete("/api/meals/{meal_id}")
 def delete_meal(meal_id: int, uid: int = Depends(current_user)):
     with db() as c:
-        c.execute("DELETE FROM entries WHERE id = ? AND user_id = ?", (meal_id, uid))
+        cur = c.execute("DELETE FROM entries WHERE id = ? AND user_id = ?", (meal_id, uid))
+        if cur.rowcount == 0:
+            raise HTTPException(404, "Jídlo nenalezeno.")
     return {"ok": True}
 
 
@@ -1574,10 +2370,59 @@ def delete_meal(meal_id: int, uid: int = Depends(current_user)):
 def days(start: str, end: str, uid: int = Depends(current_user)):
     valid_day(start)
     valid_day(end)
+    span = (date.fromisoformat(end) - date.fromisoformat(start)).days
+    if span < 0 or span > 400:
+        raise HTTPException(400, "Neplatný rozsah dnů (nejvýše 400).")
     with db() as c:
         rows = c.execute("SELECT day, SUM(kcal) kcal, SUM(protein) protein, SUM(carbs) carbs, COALESCE(SUM(sugar), 0) sugar, SUM(fat) fat, COALESCE(SUM(fiber), 0) fiber, COALESCE(SUM(satfat), 0) satfat, COALESCE(SUM(salt), 0) salt FROM entries "
                          "WHERE user_id = ? AND day BETWEEN ? AND ? GROUP BY day", (uid, start, end)).fetchall()
     return {"days": {r["day"]: dict(r) for r in rows}}
+
+
+WEEK_GOOD_LO, WEEK_GOOD_HI = 0.85, 1.10   # den je "v cíli", když je kcal mezi 85 % a 110 % cíle
+
+
+def _week_stats(rows, start, goal_kcal):
+    days = {}
+    for r in rows:
+        d = days.setdefault(r["day"], {"kcal": 0.0, "protein": 0.0, "n": 0, "evening": 0.0})
+        d["kcal"] += r["kcal"] or 0
+        d["protein"] += r["protein"] or 0
+        d["n"] += 1
+        try:
+            if int(str(r["ts"] or "12:00")[:2]) >= 18:
+                d["evening"] += r["kcal"] or 0
+        except ValueError:
+            pass
+    out = []
+    for i in range(7):
+        k = (start + timedelta(days=i)).isoformat()
+        d = days.get(k, {"kcal": 0.0, "protein": 0.0, "n": 0, "evening": 0.0})
+        out.append({"day": k, **d})
+    logged = [d for d in out if d["n"]]
+    n = len(logged)
+    tot_k = sum(d["kcal"] for d in logged)
+    return {"days": out, "days_logged": n,
+            "avg": {"kcal": round(tot_k / n) if n else 0, "protein": round(sum(d["protein"] for d in logged) / n) if n else 0},
+            "days_in_goal": sum(1 for d in logged if WEEK_GOOD_LO * goal_kcal <= d["kcal"] <= WEEK_GOOD_HI * goal_kcal) if goal_kcal else 0,
+            "evening_share": round(sum(d["evening"] for d in logged) / tot_k, 3) if tot_k else 0}
+
+
+@app.get("/api/week")
+def week(end: str = "", uid: int = Depends(current_user)):
+    """Týdenní souhrn bez váhy: sedm dní končících `end` (výchozí dnes), průměr jen ze zapsaných dnů, dny v cíli a srovnání s minulým týdnem."""
+    end_d = date.fromisoformat(valid_day(end)) if end else date.today()
+    goals = settings_view(load_settings(uid))
+    goal = to_float(goals.get("kcal")) or 0
+    with db() as c:
+        def rows(e):
+            s0 = e - timedelta(days=6)
+            return s0, c.execute("SELECT day, ts, kcal, protein FROM entries WHERE user_id = ? AND day BETWEEN ? AND ?", (uid, s0.isoformat(), e.isoformat())).fetchall()
+        s1, r1 = rows(end_d)
+        s2, r2 = rows(end_d - timedelta(days=7))
+    cur, prev = _week_stats(r1, s1, goal), _week_stats(r2, s2, goal)
+    return {"end": end_d.isoformat(), "goal": {"kcal": goal, "protein": to_float(goals.get("protein")) or 0},
+            **cur, "prev": {"avg": prev["avg"], "days_logged": prev["days_logged"], "days_in_goal": prev["days_in_goal"]}}
 
 
 @app.get("/api/favorites")
@@ -1585,7 +2430,7 @@ def favorites(uid: int = Depends(current_user)):
     with db() as c:
         rows = c.execute("SELECT * FROM entries WHERE user_id = ? AND fav = 1 AND id IN (SELECT MAX(id) FROM entries WHERE user_id = ? AND fav = 1 GROUP BY name) "
                          "ORDER BY id DESC LIMIT 50", (uid, uid)).fetchall()
-    return {"items": [dict(r) for r in rows]}
+    return {"items": [light_entry(r) for r in rows]}
 
 
 @app.delete("/api/favorites/{meal_id}")
@@ -1612,6 +2457,7 @@ def add_water(data: dict, uid: int = Depends(current_user)):
     except (TypeError, ValueError):
         ml = 0
     with db() as c:
+        c.execute("BEGIN IMMEDIATE")   # čtení a zápis v jednom zámku, souběžná úprava nemůže vyrobit záporný zůstatek
         cur = c.execute("SELECT COALESCE(SUM(ml), 0) s FROM water WHERE user_id = ? AND day = ?", (uid, day)).fetchone()["s"]
         if ml < 0:
             ml = -min(max(cur, 0), -ml)
@@ -1634,11 +2480,20 @@ def export(uid: int = Depends(current_user)):
     w.writerow(["den", "cas", "jidlo", "kcal", "bilkoviny_g", "sacharidy_g", "cukry_g", "tuky_g", "vlaknina_g", "nasycene_tuky_g", "sul_g"])
     for r in rows:
         w.writerow([r["day"], r["ts"], csv_safe(r["name"])] + [round(r[k] or 0, 1) for k in ("kcal", "protein", "carbs", "sugar", "fat", "fiber", "satfat", "salt")])
-    return Response(buf.getvalue(), media_type="text/csv; charset=utf-8")
+    return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="sousto-' + date.today().isoformat() + '.csv"', "Cache-Control": "no-store"})
 
 
 # ---------- úplná záloha: export a import ----------
 BACKUP_FORMAT = 1
+
+
+@app.get("/api/export/info")
+def export_info(uid: int = Depends(current_user)):
+    """Orientační velikost zálohy, aby šlo před stažením nabídnout verzi bez fotek."""
+    with db() as c:
+        r = c.execute("SELECT COUNT(*) n, COALESCE(SUM(LENGTH(thumb)), 0) tb, COALESCE(SUM(LENGTH(items)), 0) ib FROM entries WHERE user_id = ?", (uid,)).fetchone()
+    return {"meals": r["n"], "photo_bytes": r["tb"], "bytes": r["tb"] + r["ib"] + r["n"] * 300}
 
 
 @app.get("/api/export/full")
@@ -1652,6 +2507,7 @@ def export_full(photos: int = 1, uid: int = Depends(current_user)):
         water = c.execute("SELECT day, SUM(ml) ml FROM water WHERE user_id = ? GROUP BY day HAVING SUM(ml) > 0 ORDER BY day", (uid,)).fetchall()
         recipes = c.execute("SELECT name, portions, items FROM recipes WHERE user_id = ? ORDER BY id", (uid,)).fetchall()
         corr = c.execute("SELECT name, ai, usr, ts FROM corrections WHERE user_id = ? ORDER BY id", (uid,)).fetchall()
+        prods = c.execute("SELECT code, name, kcal, protein, carbs, fat, sugar, fiber, satfat, salt, serving FROM products WHERE user_id = ? ORDER BY ts", (uid,)).fetchall()
 
     def parse(t):
         try:
@@ -1665,7 +2521,8 @@ def export_full(photos: int = 1, uid: int = Depends(current_user)):
                       "items": parse(r["items"]), "thumb": r["thumb"] if photos else None} for r in meals],
            "water": [{"day": r["day"], "ml": r["ml"]} for r in water],
            "recipes": [{"name": r["name"], "portions": r["portions"], "items": parse(r["items"])} for r in recipes],
-           "corrections": [{"name": r["name"], "ai": r["ai"], "usr": r["usr"], "ts": r["ts"]} for r in corr]}
+           "corrections": [{"name": r["name"], "ai": r["ai"], "usr": r["usr"], "ts": r["ts"]} for r in corr],
+           "products": [{k: r[k] for k in r.keys()} for r in prods]}
     return Response(json.dumps(out, ensure_ascii=False), media_type="application/json; charset=utf-8",
                     headers={"Content-Disposition": 'attachment; filename="sousto-backup-' + date.today().isoformat() + '.json"', "Cache-Control": "no-store"})
 
@@ -1675,22 +2532,29 @@ def import_full(data: dict, request: Request, uid: int = Depends(current_user)):
     """Obnova ze zálohy. Nic nemaže: jídla se přidají (duplicity se přeskočí), voda jen za dny bez záznamu, recept se stejným
     názvem se přeskočí, cíle se převezmou jen do účtu, který žádné nemá. Každá položka se ověřuje jako při běžném přidání."""
     key = "imp|" + str(uid)
-    check_rate(key, 6)
-    note_fail(key)
+    check_rate(key, 8)   # počítají se jen neúspěšné pokusy, obnova po dávkách (klient posílá po 200 jídlech) tedy limit nevyčerpá
+
+    def bad(msg):
+        note_fail(key)
+        raise HTTPException(400, msg)
     if not isinstance(data, dict) or data.get("app") != "sousto" or data.get("format") != BACKUP_FORMAT:
-        raise HTTPException(400, "Toto není záloha ze Sousta.")
+        bad("Toto není záloha ze Sousta.")
 
     def lst(name, limit):
         v = data.get(name, [])
         if not isinstance(v, list):
-            raise HTTPException(400, "Záloha je poškozená.")
+            bad("Záloha je poškozená.")
         if len(v) > limit:
-            raise HTTPException(400, "Záloha je příliš velká.")
+            bad("Záloha je příliš velká.")
         return v
     meals, water, recipes, corr = lst("meals", 50_000), lst("water", 20_000), lst("recipes", 200), lst("corrections", 400)
-    n = {"meals": 0, "duplicates": 0, "invalid": 0, "water_days": 0, "recipes": 0, "corrections": 0}
+    prods = lst("products", PRODUCT_LIMIT)
+    n = {"meals": 0, "duplicates": 0, "invalid": 0, "water_days": 0, "recipes": 0, "corrections": 0, "products": 0}
     with db() as c:
-        have = {(r[0], r[1], r[2], round(r[3] or 0, 1)) for r in c.execute("SELECT day, ts, name, kcal FROM entries WHERE user_id = ?", (uid,))}
+        have = {}   # kolikrát už je který podpis v databázi: záloha smí přidat jen to, co tam ještě chybí (dvě stejné kávy v jedné minutě zůstanou dvě)
+        for r in c.execute("SELECT day, ts, name, kcal FROM entries WHERE user_id = ?", (uid,)):
+            sg = (r[0], r[1], r[2], round(r[3] or 0, 1))
+            have[sg] = have.get(sg, 0) + 1
         for x in meals:
             try:
                 if not isinstance(x, dict) or not isinstance(x.get("day"), str):
@@ -1707,10 +2571,10 @@ def import_full(data: dict, request: Request, uid: int = Depends(current_user)):
                 continue
             d["ts"] = d["ts"] or "12:00"
             sig = (d["day"], d["ts"], d["name"], round(d["kcal"], 1))
-            if sig in have:
+            if have.get(sig, 0) > 0:
+                have[sig] -= 1
                 n["duplicates"] += 1
                 continue
-            have.add(sig)
             c.execute("INSERT INTO entries (day, ts, name, kcal, protein, carbs, sugar, fat, items, thumb, health, fav, fiber, satfat, salt, user_id) "
                       "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                       (d["day"], d["ts"], d["name"], d["kcal"], d["protein"], d["carbs"], d["sugar"], d["fat"], d["items"], d["thumb"],
@@ -1757,8 +2621,22 @@ def import_full(data: dict, request: Request, uid: int = Depends(current_user)):
             c.execute("INSERT INTO corrections (user_id, key, name, ai, usr, ts) VALUES (?,?,?,?,?,?)", (uid, k, str(x.get("name"))[:80], ai, usr, to_float(x.get("ts")) or time.time()))
             n["corrections"] += 1
         for k in keys:
-            c.execute("DELETE FROM corrections WHERE user_id = ? AND key = ? AND id NOT IN (SELECT id FROM corrections WHERE user_id = ? AND key = ? ORDER BY id DESC LIMIT 8)", (uid, k, uid, k))
-        c.execute("DELETE FROM corrections WHERE user_id = ? AND id NOT IN (SELECT id FROM corrections WHERE user_id = ? ORDER BY id DESC LIMIT 400)", (uid, uid))
+            c.execute("DELETE FROM corrections WHERE user_id = ? AND key = ? AND id NOT IN (SELECT id FROM corrections WHERE user_id = ? AND key = ? ORDER BY ts DESC, id DESC LIMIT 8)", (uid, k, uid, k))
+        c.execute("DELETE FROM corrections WHERE user_id = ? AND id NOT IN (SELECT id FROM corrections WHERE user_id = ? ORDER BY ts DESC, id DESC LIMIT 400)", (uid, uid))
+        # vlastní produkty podle čárového kódu: existující kód se přeskočí, nejvýše PRODUCT_LIMIT na účet
+        have = {r[0] for r in c.execute("SELECT code FROM products WHERE user_id = ?", (uid,))}
+        for x in prods:
+            try:
+                code_ = str(x.get("code") or "")
+                d_ = clean_product(code_, x)
+            except Exception:
+                continue
+            if code_ in have or len(have) >= PRODUCT_LIMIT:
+                continue
+            have.add(code_)
+            c.execute("INSERT INTO products (user_id, code, name, kcal, protein, carbs, fat, sugar, fiber, satfat, salt, serving, ts) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                      (uid, code_, d_["name"], d_["kcal"], d_["protein"], d_["carbs"], d_["fat"], d_["sugar"], d_["fiber"], d_["satfat"], d_["salt"], d_["serving"], time.time()))
+            n["products"] += 1
         # cíle a profil: jen do účtu, který je ještě nemá
         row = c.execute("SELECT settings FROM users WHERE id = ?", (uid,)).fetchone()
         try:
@@ -1840,6 +2718,7 @@ def search_usda(q, types="Foundation,SR Legacy,Survey (FNDDS)", size=10):
 
 @app.get("/api/search")
 def search_food(q: str, uid: int = Depends(current_user)):
+    throttle(("search", uid), 60, 60)
     q = q.strip()[:100]
     if len(q) < 2:
         raise HTTPException(400, "Hledaný text je příliš krátký.")
@@ -1858,10 +2737,90 @@ def search_food(q: str, uid: int = Depends(current_user)):
     return {"results": results, "errors": errors}
 
 
+PRODUCT_LIMIT = 200
+BARCODE_RE = re.compile(r"[0-9]{6,14}")
+
+
+def clean_product(code, d):
+    """Vlastní produkt z obalu: hodnoty na 100 g. Povinné jsou název, kcal a tři makra, ostatní nepovinné."""
+    if not BARCODE_RE.fullmatch(code or ""):
+        raise HTTPException(400, "Neplatný čárový kód")
+    name = str(d.get("name") or "").strip()[:80]
+    if not name:
+        raise HTTPException(400, "Zadej název produktu.")
+
+    def num(k, hi, required):
+        v = d.get(k)
+        if v is None or str(v).strip() == "":
+            if required and k != "kcal":
+                return 0.0
+            if required:
+                raise HTTPException(400, "Hodnoty musí být čísla v rozumném rozsahu.")
+            return None
+        try:
+            x = float(str(v).replace(",", "."))
+        except ValueError:
+            raise HTTPException(400, "Hodnoty musí být čísla v rozumném rozsahu.")
+        if not math.isfinite(x) or x < 0 or x > hi:
+            raise HTTPException(400, "Hodnoty musí být čísla v rozumném rozsahu.")
+        return round(x, 2)
+    out = {"name": name, "kcal": num("kcal", 900, True), "protein": num("protein", 100, True), "carbs": num("carbs", 100, True), "fat": num("fat", 100, True)}
+    for k in ("sugar", "fiber", "satfat", "salt"):
+        out[k] = num(k, 100, False)
+    sv = d.get("serving")
+    out["serving"] = None
+    if sv is not None and str(sv).strip() != "":
+        try:
+            x = float(str(sv).replace(",", "."))
+        except ValueError:
+            raise HTTPException(400, "Hodnoty musí být čísla v rozumném rozsahu.")
+        if not (1 <= x <= 2000):
+            raise HTTPException(400, "Hodnoty musí být čísla v rozumném rozsahu.")
+        out["serving"] = round(x, 1)
+    return out
+
+
+def product_item(r):
+    return {"name": r["name"], "brand": "", "grams": r["serving"] or 100, "kcal_per_100g": r["kcal"], "protein_per_100g": r["protein"], "carbs_per_100g": r["carbs"],
+            "sugar_per_100g": r["sugar"] or 0, "fat_per_100g": r["fat"], "fiber_per_100g": r["fiber"] or 0, "satfat_per_100g": r["satfat"] or 0,
+            "salt_per_100g": r["salt"] or 0, "source": "Vlastní produkt", "own": True}
+
+
+@app.put("/api/products/{code}")
+def put_product(code: str, data: dict, uid: int = Depends(current_user)):
+    d = clean_product(code, data)
+    with db() as c:
+        exists = c.execute("SELECT 1 FROM products WHERE user_id = ? AND code = ?", (uid, code)).fetchone()
+        if not exists and c.execute("SELECT COUNT(*) FROM products WHERE user_id = ?", (uid,)).fetchone()[0] >= PRODUCT_LIMIT:
+            raise HTTPException(400, "Je tu příliš mnoho vlastních produktů.")
+        c.execute("INSERT OR REPLACE INTO products (user_id, code, name, kcal, protein, carbs, fat, sugar, fiber, satfat, salt, serving, ts) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                  (uid, code, d["name"], d["kcal"], d["protein"], d["carbs"], d["fat"], d["sugar"], d["fiber"], d["satfat"], d["salt"], d["serving"], time.time()))
+    return {"item": product_item(d), "thumb": None}
+
+
+@app.get("/api/products")
+def list_products(uid: int = Depends(current_user)):
+    with db() as c:
+        rows = c.execute("SELECT code, name, kcal, protein, carbs, fat, sugar, fiber, satfat, salt, serving FROM products WHERE user_id = ? ORDER BY lower(name), code", (uid,)).fetchall()
+    return {"items": [{k: r[k] for k in r.keys()} for r in rows]}
+
+
+@app.delete("/api/products/{code}")
+def delete_product(code: str, uid: int = Depends(current_user)):
+    with db() as c:
+        c.execute("DELETE FROM products WHERE user_id = ? AND code = ?", (uid, code))
+    return {"ok": True}
+
+
 @app.get("/api/barcode/{code}")
 def barcode(code: str, uid: int = Depends(current_user)):
+    throttle(("barcode", uid), 60, 60)
     if not re.fullmatch(r"[0-9]{6,14}", code):
         raise HTTPException(400, "Neplatný čárový kód")
+    with db() as c:   # vlastní produkt zadaný z obalu má přednost a nepotřebuje internet
+        own = c.execute("SELECT * FROM products WHERE user_id = ? AND code = ?", (uid, code)).fetchone()
+    if own:
+        return {"item": product_item(own), "thumb": None}
     try:
         d = json.loads(http_get(f"https://world.openfoodfacts.org/api/v2/product/{code}.json?fields=code,product_name,brands,nutriments,serving_quantity,image_front_small_url"))
     except Exception:
@@ -1891,12 +2850,43 @@ STATIC = BASE_DIR / "static"
 LANG_NAMES = {"en": "English", "sk": "Slovak", "de": "German", "pl": "Polish"}   # jazyky rozhraní kromě češtiny
 
 
+_STATIC_CACHE = {}   # soubor -> (mtime, velikost, obsah, gzip, ETag)
+GZIP_TYPES = ("text/", "application/json", "application/javascript", "image/svg+xml", "application/manifest+json")
+
+
+def static_payload(f, accept_encoding, if_none_match, cache_control, media_type, extra=None):
+    """Statický soubor jako (stav, hlavičky, tělo): gzip (jen pro textové typy a soubory nad 1 kB) a ETag pro podmíněné dotazy (304).
+    Stahuje se jen to, co se změnilo. Dynamická data z /api se záměrně nekomprimují (BREACH)."""
+    st = f.stat()
+    c = _STATIC_CACHE.get(str(f))
+    # čerstvě změněnému souboru se nevěří (hrubé časové razítko, např. Windows: stejný čas a velikost, jiný obsah)
+    if not c or c[0] != st.st_mtime_ns or c[1] != st.st_size or time.time_ns() - c[0] < 2_000_000_000:
+        raw = f.read_bytes()
+        gz = gzip.compress(raw, 6, mtime=0) if len(raw) >= 1024 and media_type.startswith(GZIP_TYPES) else None
+        c = (st.st_mtime_ns, st.st_size, raw, gz, 'W/"' + hashlib.sha1(raw).hexdigest()[:20] + '"')
+        _STATIC_CACHE[str(f)] = c
+    raw, gz, etag = c[2], c[3], c[4]
+    headers = {"ETag": etag, "Cache-Control": cache_control, "Vary": "Accept-Encoding"}
+    headers.update(extra or {})
+    if if_none_match and etag in [x.strip() for x in if_none_match.split(",")]:
+        return 304, headers, b""
+    if gz and "gzip" in (accept_encoding or "").lower():
+        headers["Content-Encoding"] = "gzip"
+        return 200, headers, gz
+    return 200, headers, raw
+
+
+def static_response(request, f, media_type, cache_control, extra=None):
+    status, headers, body = static_payload(f, request.headers.get("accept-encoding", ""), request.headers.get("if-none-match", ""), cache_control, media_type, extra)
+    return Response(body, status_code=status, headers=headers, media_type=media_type)
+
+
 @app.get("/i18n/{lang}.json")
-def i18n_pack(lang: str):
+def i18n_pack(lang: str, request: Request):
     f = STATIC / "i18n" / f"{lang}.json"
     if lang not in LANG_NAMES or not f.exists():
         raise HTTPException(404, "Nenalezeno")
-    return FileResponse(f, media_type="application/json")
+    return static_response(request, f, "application/json", "no-cache")   # no-cache = vždy zeptat s ETag, přenese se jen změněné
 STATIC_FILES = ("index.html", "gate.html", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "favicon.svg")
 
 
@@ -1924,51 +2914,13 @@ def make_icon(size):
     return b.getvalue()
 
 
-GATE_HTML = r"""<!DOCTYPE html>
-<html lang="cs" data-theme="light"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Sousto</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><meta name="theme-color" content="#f4f4f6">
-<script>(function(){var t=localStorage.getItem("theme")||"auto",d=t==="dark"||(t==="auto"&&matchMedia("(prefers-color-scheme:dark)").matches);document.documentElement.dataset.theme=d?"dark":"light"})()</script>
-<style>
-:root{--bg:#f4f4f6;--card:#fff;--text:#111113;--muted:#8a8a92;--line:#ececef;--ink:#111113;--ink-t:#fff;--p:#ef5b52}
-:root[data-theme=dark]{--bg:#141318;--card:#1d1c24;--text:#f5f5f8;--muted:#a09fac;--line:rgba(255,255,255,.07);--ink:#fff;--ink-t:#141318;--p:#e5636a}
-*{box-sizing:border-box}html,body{height:100%;margin:0}
-body{background:var(--bg);color:var(--text);font:16px/1.4 ui-rounded,"SF Pro Rounded",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;align-items:center;justify-content:center;padding:16px}
-:root[data-theme=dark] body{background:radial-gradient(130% 70% at 85% -5%,#2b2535 0%,#141318 60%) fixed}
-.c{width:100%;max-width:380px;background:var(--card);border:1px solid var(--line);border-radius:28px;padding:24px;animation:up .6s cubic-bezier(.22,1,.36,1) both}
-.logo{height:30px;width:auto;display:block;overflow:visible}h1{margin:0 0 10px;font-size:1.7rem;letter-spacing:-.02em}p{margin:0 0 14px;color:var(--muted);font-size:.9rem}
-input{font:inherit;width:100%;padding:14px 16px;border:0;border-radius:16px;background:var(--bg);color:var(--text)}
-button{font:inherit;width:100%;margin-top:12px;padding:15px;border:0;border-radius:999px;background:var(--ink);color:var(--ink-t);font-weight:700;cursor:pointer}
-button:active{transform:scale(.97)}button:disabled{opacity:.5}#e{color:var(--p);margin:10px 0 0;min-height:1.2em}
-.al{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin-top:16px}.al button{width:auto;margin:0;min-width:44px;min-height:44px;padding:6px 12px;background:transparent;color:var(--muted);border:1px solid var(--line);font-size:.8rem}.al button.on{background:var(--ink);color:var(--ink-t);border-color:var(--ink)}
-@keyframes up{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
-@media(prefers-reduced-motion:reduce){*{animation:none!important}}
-</style></head><body>
-<div class="c"><h1><svg class="logo" viewBox="-10 -30 700 138" role="img" aria-label="Sousto"><path transform="translate(0 0)" d="M68 28C68 17 58 10 40 10C22 10 12 18 12 30C12 42 24 47 40 50C56 53 68 58 68 70C68 82 58 90 40 90C22 90 12 83 11 72" stroke="currentColor" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/><path transform="translate(108 0)" d="M10 50a40 40 0 1 0 80 0a40 40 0 1 0 -80 0" stroke="currentColor" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/><path transform="translate(236 0)" d="M10 10V50A40 40 0 0 0 90 50V10" stroke="#E5A500" style="stroke:var(--yolk)" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/><path transform="translate(364 0)" d="M68 28C68 17 58 10 40 10C22 10 12 18 12 30C12 42 24 47 40 50C56 53 68 58 68 70C68 82 58 90 40 90C22 90 12 83 11 72" stroke="currentColor" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/><path transform="translate(472 0)" d="M36 -12V66A24 24 0 0 0 60 90H66M10 10H66" stroke="currentColor" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/><path transform="translate(576 0)" d="M10 50a40 40 0 1 0 80 0a40 40 0 1 0 -80 0" stroke="currentColor" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/></svg></h1><p id="t">Zadej přístupové heslo.</p>
-<input id="p" type="password" autocomplete="current-password" aria-label="Přístupové heslo" autofocus>
-<p id="e"></p><button id="go">Pokračovat</button><div class="al" id="al" translate="no"><button data-l="cs">CS</button><button data-l="en">EN</button><button data-l="sk">SK</button><button data-l="de">DE</button><button data-l="pl">PL</button></div></div>
-<script>
-const D={cs:{t:"Zadej přístupové heslo.",b:"Pokračovat",a:"Přístupové heslo",w:"Špatné přístupové heslo.",s:"Server neodpovídá",x:"Chyba"},
-en:{t:"Enter the access password.",b:"Continue",a:"Access password",w:"Wrong access password.",s:"Server not responding",x:"Error"},
-sk:{t:"Zadaj prístupové heslo.",b:"Pokračovať",a:"Prístupové heslo",w:"Nesprávne prístupové heslo.",s:"Server neodpovedá",x:"Chyba"},
-de:{t:"Gib das Zugangspasswort ein.",b:"Weiter",a:"Zugangspasswort",w:"Falsches Zugangspasswort.",s:"Server antwortet nicht",x:"Fehler"},
-pl:{t:"Wpisz hasło dostępu.",b:"Dalej",a:"Hasło dostępu",w:"Błędne hasło dostępu.",s:"Serwer nie odpowiada",x:"Błąd"}};
-const nl=(navigator.language||"en").slice(0,2).toLowerCase();let lang=localStorage.getItem("lang")||(D[nl]?nl:"en");if(!D[lang])lang="en";const T=D[lang];
-document.documentElement.lang=lang;t.textContent=T.t;go.textContent=T.b;p.setAttribute("aria-label",T.a);
-document.querySelectorAll("#al button").forEach(b=>{b.classList.toggle("on",b.dataset.l===lang);b.onclick=()=>{localStorage.setItem("lang",b.dataset.l);location.reload()}});
-async function send(){go.disabled=true;e.textContent="";
- try{const r=await fetch("/api/gate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:p.value})});const d=await r.json().catch(()=>({}));
-  if(r.ok){location.reload();return}e.textContent=d.detail==="Špatné přístupové heslo."?T.w:(typeof d.detail==="string"&&lang==="cs"?d.detail:T.x)}
- catch(x){e.textContent=T.s}go.disabled=false}
-go.onclick=send;p.onkeydown=ev=>{if(ev.key==="Enter")send()};
-</script></body></html>
-"""
-
-
 @app.get("/manifest.webmanifest")
 def manifest():
     return Response(json.dumps({"name": "Sousto", "short_name": "Sousto", "description": "Spočítej sousto: kalorie a makra z fotky jídla.", "start_url": "/", "display": "standalone",
                                 "background_color": "#111113", "theme_color": "#111113",
+                                "share_target": {"action": "/share-target", "method": "POST", "enctype": "multipart/form-data", "params": {"files": [{"name": "photo", "accept": ["image/*"]}]}},
+                                "shortcuts": [{"name": nm, "short_name": sn, "url": "/?a=" + a_, "icons": [{"src": "/icon-192.png", "sizes": "192x192", "type": "image/png"}]}
+                                              for nm, sn, a_ in (("Vyfotit jídlo", "Vyfotit", "cam"), ("Voda", "Voda", "water"), ("Popsat jídlo", "Popsat", "txt"), ("Rychlé kcal", "Kcal", "kcal"))],
                                 "icons": [{"src": f"/icon-{n}.png", "sizes": f"{n}x{n}", "type": "image/png", "purpose": "any"} for n in (192, 512)]
                                 + [{"src": "/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
                                    {"src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}]}),
@@ -1976,32 +2928,111 @@ def manifest():
 
 
 @app.get("/icon-{size}.png")
-def icon(size: int):
+def icon(size: int, request: Request):
     if size not in (192, 512):
         raise HTTPException(404, "Nenalezeno")
     f = STATIC / f"icon-{size}.png"
     if f.exists():
-        return FileResponse(f)
+        return static_response(request, f, "image/png", "public, max-age=86400")
     return Response(make_icon(size), media_type="image/png")
 
 
 @app.get("/icon-maskable.png")
-def icon_maskable():
+def icon_maskable(request: Request):
     f = STATIC / "icon-maskable-512.png"
-    return FileResponse(f) if f.exists() else Response(make_icon(512), media_type="image/png")
+    return static_response(request, f, "image/png", "public, max-age=86400") if f.exists() else Response(make_icon(512), media_type="image/png")
 
 
 @app.get("/favicon.svg")
-def favicon():
+def favicon(request: Request):
     f = STATIC / "favicon.svg"
     if f.exists():
-        return FileResponse(f, media_type="image/svg+xml")
+        return static_response(request, f, "image/svg+xml", "public, max-age=86400")
     raise HTTPException(404, "Nenalezeno")
+
+
+SW_TEMPLATE = r"""const CACHE = "sousto-@V@";
+const OFFLINE = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sousto</title><body style="font:16px system-ui;padding:2rem;max-width:30rem;margin:auto"><h1>Sousto</h1><p>Nejsi online a tahle stránka ještě není uložená. Zapni internet a zkus to znovu. / You are offline and this page is not saved yet.</p>';
+self.addEventListener("install", e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(["/favicon.svg", "/icon-192.png", "/icon-512.png"])).catch(() => {})); });
+self.addEventListener("activate", e => e.waitUntil((async () => { for (const k of await caches.keys()) if (k.startsWith("sousto-") && k !== CACHE) await caches.delete(k); await self.clients.claim(); })()));
+self.addEventListener("fetch", e => {
+  const r = e.request, u = new URL(r.url);
+  if (r.method === "POST" && u.origin === location.origin && u.pathname === "/share-target") { e.respondWith(shareTarget(r)); return; }
+  if (r.method !== "GET" || u.origin !== location.origin || u.pathname.startsWith("/api/") || u.pathname === "/sw.js") return;
+  if (r.mode === "navigate") e.respondWith(page(r));
+  else if (u.pathname.startsWith("/i18n/") || u.pathname === "/manifest.webmanifest") e.respondWith(netFirst(r));
+  else e.respondWith(cacheFirst(r));
+});
+async function shareTarget(r) {   // fotka sdílená z galerie ("Sdílet" -> Sousto): uložit stranou (cache mimo sousto-*, aby ji nesmazala aktualizace) a otevřít aplikaci
+  try {
+    const f = (await r.formData()).get("photo");
+    if (f && f.size) await (await caches.open("share-tmp")).put("/__shared__", new Response(f, { headers: { "Content-Type": f.type || "image/jpeg", "X-Name": encodeURIComponent(f.name || "photo.jpg") } }));
+  } catch (err) {}
+  return Response.redirect("/?share=1", 303);
+}
+async function page(r) {
+  try {
+    const res = await fetch(r);
+    if (res.ok && res.headers.get("X-Sousto-Page") === "app") await (await caches.open(CACHE)).put("/", res.clone());
+    return res;
+  } catch (err) {
+    return (await caches.match("/", { ignoreSearch: true })) || new Response(OFFLINE, { status: 503, headers: { "Content-Type": "text/html; charset=utf-8" } });
+  }
+}
+async function netFirst(r) {
+  try {
+    const res = await fetch(r);
+    if (res.ok) await (await caches.open(CACHE)).put(r, res.clone());
+    return res;
+  } catch (err) {
+    const c = await caches.match(r);
+    if (c) return c;
+    throw err;
+  }
+}
+async function cacheFirst(r) {
+  const c = await caches.match(r);
+  if (c) return c;
+  const res = await fetch(r);
+  if (res.ok) await (await caches.open(CACHE)).put(r, res.clone());
+  return res;
+}
+"""
+
+
+_SW_VER = {"sig": None, "v": ""}
+
+
+def sw_version():
+    """Verze service workeru z OBSAHU aplikace (index, brána, překlady): mění se jen s opravdovou změnou, ne s časem souboru.
+    Prohlížeč pak nainstaluje nový worker a smaže starou cache. Obsah se čte znovu jen když se změní čas nebo velikost souboru."""
+    files = [STATIC / "index.html", STATIC / "gate.html", *sorted((STATIC / "i18n").glob("*.json"))]
+    sig = []
+    for f in files:
+        try:
+            st = f.stat()
+            sig.append((f.name, st.st_mtime_ns, st.st_size))
+        except OSError:
+            pass
+    sig = tuple(sig)
+    if _SW_VER["sig"] != sig:
+        h = hashlib.sha1(str(API_VERSION).encode())
+        for f in files:
+            try:
+                h.update(f.name.encode() + f.read_bytes())
+            except OSError:
+                pass
+        _SW_VER["sig"], _SW_VER["v"] = sig, h.hexdigest()[:10]
+    return _SW_VER["v"]
+
+
+def sw_source(version):
+    return SW_TEMPLATE.replace("@V@", version)
 
 
 @app.get("/sw.js")
 def sw():
-    return Response("self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('fetch',()=>{});", media_type="application/javascript")
+    return Response(sw_source(sw_version()), media_type="application/javascript", headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"})
 
 
 @app.get("/zxing.min.js")
@@ -2013,9 +3044,15 @@ def zxing(request: Request):
     return FileResponse(f, media_type="application/javascript")
 
 
+@app.get("/api/health")
+def health():
+    """Pro hlídání výpadku: bez přihlášení a bez dat."""
+    return {"ok": True}
+
+
 @app.get("/api/version")
 def version():
-    return {"v": 15, "gate": bool(SITE_PASSWORD), "google": GOOGLE_CLIENT_ID}
+    return {"v": API_VERSION, "gate": bool(SITE_PASSWORD), "google": GOOGLE_CLIENT_ID, "px": AI_IMAGE_PX}
 
 
 @app.get("/")
@@ -2024,8 +3061,7 @@ def index(request: Request):
     f = STATIC / ("index.html" if ok else "gate.html")
     hdr = {"Cache-Control": "no-store"}
     if f.exists():
-        return FileResponse(f, headers=hdr)
-    if not ok:
-        return Response(GATE_HTML, media_type="text/html; charset=utf-8", headers=hdr)
-    return Response("Chybí soubor static/index.html. Rozbal znovu celý balíček (složka static musí obsahovat index.html, gate.html a ikony).",
+        # stejná adresa dává aplikaci nebo bránu podle cookie: soukromé a vždy s dotazem na ETag; hlavička říká service workeru, co dostal
+        return static_response(request, f, "text/html", "private, no-cache", {"Vary": "Accept-Encoding, Cookie", "X-Sousto-Page": "app" if ok else "gate"})
+    return Response(f"Chybí soubor static/{f.name}. Rozbal znovu celý balíček (složka static musí obsahovat index.html, gate.html a ikony).",
                     status_code=500, media_type="text/plain; charset=utf-8", headers=hdr)

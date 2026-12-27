@@ -19,8 +19,6 @@ credited in the app (result note and Profile > About).
   equation for resting energy expenditure in healthy individuals."
   *Am J Clin Nutr* 1990;51(2):241-247. Daily targets derived from it are
   estimates, not medical advice.
-- Under 18: the Schofield equations as published by FAO/WHO/UNU (1985); weight loss is
-  switched off for this age group.
 
 ## Icons
 
@@ -46,9 +44,7 @@ environment for the complete list.
 
 ## Optional
 
-- [ZXing-js](https://github.com/zxing-js/library) (Apache-2.0). Not bundled. If you
-  want barcode scanning in browsers without `BarcodeDetector`, download
-  `zxing.min.js` yourself and place it in `static/`.
+- [ZXing-js](https://github.com/zxing-js/library) (Apache-2.0), bundled as static/zxing.min.js (0.21.3, license in static/zxing.LICENSE.txt).
 
 ## Not included
 

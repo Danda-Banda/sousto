@@ -1,0 +1,11 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sousto: Run the server</title><style>:root{color-scheme:light dark}body{font:17px/1.6 system-ui;max-width:720px;margin:auto;padding:16px}nav a{margin-right:12px;display:inline-block}img{max-width:40%}pre{overflow-x:auto}</style><nav><a href="index.html">Home</a> <a href="run-the-server.html">Run the server</a> <a href="settings.html">Settings</a> <a href="security.html">Security</a> <a href="data-and-backups.html">Data and backups</a> <a href="lite/">Sousto Lite</a></nav><h1>Run the server</h1>
+<p>Install Python 3, then in PowerShell in this folder:</p>
+<pre><code>python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+copy .env.example .env
+notepad .env
+powershell -ExecutionPolicy Bypass -File .\start.ps1
+</code></pre>
+<p>Set <code>SITE_PASSWORD</code> (12+ characters) in <code>.env</code>, then open http://127.0.0.1:8000 and create your account.
+To start automatically with Windows, run <code>tools\install-windows.ps1</code> as administrator. Manage it with <code>tools\sousto-ctl.ps1 status|restart|diag</code>.
+From a phone, reach the computer over Tailscale (HTTPS).</p></html>
