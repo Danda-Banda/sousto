@@ -1,11 +1,25 @@
+<div align="center">
+
+<img src="docs/lite/icon-192.png" width="96" alt="Sousto icon">
+
 # Sousto
 
-A calorie counter: take a photo of a meal, check the estimate, save it. Two versions:
+**Take a photo of your meal, check the estimate, save it.**
 
-- **Server version** (this folder): runs on your Windows computer, several accounts, all features.
-- **Sousto Lite** (`docs/lite`): for the phone, no server, free with your own Google AI key. Open `https://<user>.github.io/<repo>/lite/` and add it to the home screen.
+<img src="docs/img/home-en.webp" width="230" alt="Home screen"> &nbsp; <img src="docs/img/add-en.webp" width="230" alt="Add a meal">
 
-![Home](docs/img/home-en.webp) ![Add](docs/img/add-en.webp)
+</div>
+
+## Which version?
+
+| | Sousto Lite | Server version |
+|---|---|---|
+| Runs on | your phone | your Windows computer |
+| Setup | paste a free Google AI key | install Python, start the server |
+| Data | in the phone browser | in a database on the computer |
+| Features | photo, text, manual entry, macros, backup | all of them, with accounts |
+
+**Lite:** open `https://<user>.github.io/<repo>/lite/` on the phone and add it to the home screen.
 
 ## Run the server
 
@@ -39,4 +53,4 @@ Forgotten password: `.venv\Scripts\python tools\reset_password.py NAME`.
 Server data is in `data.db`. Back up with `python tools\backup.py` or in Profile. Meal photos go to the AI provider you choose.
 Lite keeps everything in the phone's browser: download a backup from its settings now and then.
 
-[Changelog](docs/CHANGELOG.md) · [Third-party notices](docs/THIRD_PARTY_NOTICES.md) · [License](LICENSE)
+[Feature list with pictures (Czech only)](FUNKCE.html) · [Changelog](docs/CHANGELOG.md) · [Third-party notices](docs/THIRD_PARTY_NOTICES.md) · [License](LICENSE)

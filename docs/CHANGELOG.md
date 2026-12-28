@@ -1,5 +1,29 @@
 # Changelog
 
+## v53 (28 Dec 2026)
+
+- All website pages in English and Czech; the demo follows the page language.
+
+## v52 (28 Dec 2026)
+
+- Website uses the original design, split into pages with a menu, plus a pricing page. Lite: barcode and goal questionnaire work, server-only buttons are hidden.
+
+## v51 (28 Dec 2026)
+
+- Sousto Lite is now built from the main app interface (tools/build_lite.py). Home page in Czech and English with a menu and GitHub link. Brand folder back as docs/brand.
+
+## v50 (27 Dec 2026)
+
+- New dark website with three steps and a clickable demo (docs/demo.html).
+
+## v49 (27 Dec 2026)
+
+- The Czech feature list with screenshots is back (FUNKCE.html).
+
+## v48 (27 Dec 2026)
+
+- New look for Sousto Lite (ring, cards, bottom sheets), the README and the website.
+
 ## v47 (27 Dec 2026)
 
 - Server settings removed from the app; they are read from .env only.
