@@ -1,5 +1,13 @@
 # Changelog
 
+## v55 (29 Dec 2026)
+
+- Lite: removed the empty profile card, the server backup note and the learned portions row.
+
+## v54 (28 Dec 2026)
+
+- Six sheets (quick add, AI key, weekly summary, own product, my products, devices) are anchored to the bottom again. Lite uses the app's AI key sheet and hides server-only controls in every language.
+
 ## v53 (28 Dec 2026)
 
 - All website pages in English and Czech; the demo follows the page language.
