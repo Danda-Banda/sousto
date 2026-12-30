@@ -1,5 +1,9 @@
 # Changelog
 
+## v56 (29 Dec 2026)
+
+- Lite: several AI providers (Google or custom OpenAI-compatible) using the app's provider sheet. CLAUDE.md added for Claude Code.
+
 ## v55 (29 Dec 2026)
 
 - Lite: removed the empty profile card, the server backup note and the learned portions row.

@@ -133,7 +133,7 @@ need_more: když z fotky nedokážeš jídlo spolehlivě určit (něco je zakryt
 PROMPT_TEXT = PROMPT.replace("Na fotce je jídlo.", "Uživatel popisuje, co snědl.").replace(
     "podle velikosti porce vůči talíři a příboru", "podle popisu (když množství chybí, odhadni běžnou porci)")
 
-API_VERSION = 55   # one constant: /api/version and the About text must match / jedna konstanta pro verzi
+API_VERSION = 56   # one constant: /api/version and the About text must match / jedna konstanta pro verzi
 
 
 def env_num(name, default, lo, hi, cast=float):
