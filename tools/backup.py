@@ -101,6 +101,21 @@ def verify_key(folder):
     return True, f"decrypts with the key from {where} / dešifruje se klíčem z {where}"
 
 
+def replace_folder(new, dest):
+    """Dá složku `new` na místo `dest`; dosavadní se smaže až potom a při chybě se vrátí zpátky."""
+    aside = dest.with_name(dest.name + ".old")
+    if dest.exists():
+        shutil.rmtree(aside, ignore_errors=True)
+        dest.rename(aside)
+    try:
+        new.rename(dest)
+    except OSError:
+        if aside.exists() and not dest.exists():
+            aside.rename(dest)
+        raise
+    shutil.rmtree(aside, ignore_errors=True)
+
+
 def main():
     if len(sys.argv) > 2 and sys.argv[1] == "--verify":
         folder = Path(sys.argv[2])
@@ -150,8 +165,7 @@ def main():
         print(f"FAIL: the new copy is not usable ({t1}; {t2}). It was kept as {tmp}, old backups were not touched. / Nová kopie není použitelná, staré zálohy zůstaly.")
         sys.exit(2 if not ok1 else 3)
 
-    shutil.rmtree(dest, ignore_errors=True)
-    tmp.rename(dest)
+    replace_folder(tmp, dest)
     old = sorted(p for p in target.glob("sousto-*") if p.is_dir() and re.fullmatch(r"sousto-\d{4}-\d{2}-\d{2}", p.name))[:-KEEP]   # jen složky tohoto nástroje, cizí sousto-* se nemažou
     for p in old:
         shutil.rmtree(p, ignore_errors=True)

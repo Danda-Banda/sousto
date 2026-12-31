@@ -294,6 +294,13 @@ async def main():
         await page.evaluate("closeDet()"); await page.wait_for_timeout(700)
         ANALYZE[0] = "ok"
 
+        # health score outside 0 to 10 (old or foreign data) is never shown
+        for raw, want in ((-3, "–"), (14, "10/10"), (7, "7/10")):
+            await page.evaluate(det().replace("health:0", "health:%d" % raw)); await page.wait_for_timeout(200)
+            shown = await page.evaluate("document.querySelector('#hsV').textContent")
+            t("zdravost %s se zobrazí jako %s" % (raw, want), shown == want, shown)
+        await page.evaluate("closeDet()"); await page.wait_for_timeout(700)
+
         # P-03: photos are shrunk before the upload (server size + 60 px, JPEG 0.8)
         BIG = """(async()=>{const c=document.createElement('canvas');c.width=3000;c.height=2250;const g=c.getContext('2d');
           const d=g.createImageData(3000,2250);for(let i=0;i<d.data.length;i+=4){d.data[i]=(i*7)&255;d.data[i+1]=Math.random()*255;d.data[i+2]=(i>>6)&255;d.data[i+3]=255}g.putImageData(d,0,0);

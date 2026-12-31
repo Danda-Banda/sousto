@@ -718,7 +718,7 @@ function tot(){const d=S.det,m=d.mult,t=d.items.reduce((a,i)=>{const c=calc(i);r
  $("#dM").innerHTML=[["Bílkoviny",t.p,"var(--protein)","zap"],["Sacharidy",t.c,"var(--carb)","cube"],["Tuky",t.f,"var(--fat)","drop"]].map(([n,v,c,i])=>`<div class="col"><span style="color:${c}">${ic(i,15)}</span> <span class="muted">${n}</span><b>${R(v)} g</b></div>`).join("");
  $("#dM2").innerHTML=[["Cukry",t.s],["Vláknina",t.fi],["Nasycené",t.sat],["Sůl",t.sa]].map(([n,v])=>`<div class="col"><span class="muted">${n}</span><b>${fmt1(v)} g</b></div>`).join("");
  if(d.recipe){const q=Math.max(1,d.portions);$("#dNote").textContent=`Na jednu porci z ${q}: ${R(t.k/q)} kcal, bílkoviny ${R(t.p/q)} g, sacharidy ${R(t.c/q)} g, tuky ${R(t.f/q)} g.`}
-const h=d.health;$("#hsV").textContent=h?R(h)+"/10":"–";$("#hsB").style.width=h*10+"%";$("#hsB").style.background=h>=7?"var(--ok)":h>=4?"var(--carb)":"var(--danger)"}
+const h=clampN(+d.health||0,0,10);$("#hsV").textContent=h?R(h)+"/10":"–";$("#hsB").style.width=h*10+"%";$("#hsB").style.background=h>=7?"var(--ok)":h>=4?"var(--carb)":"var(--danger)"}
 function renderDet(){const d=S.det,src=d.photoUrl||d.thumb;setPhoto(src);{const mi=$("#dMini");mi.classList.toggle("hidden",!src);if(src&&mi.getAttribute("src")!==src)mi.src=src}
  $("#dTime").textContent=d.ts||"--:--";$("#mVal").textContent=d.recipe?d.portions:d.mult;show("#dDel",!!d.id);show("#dFav",!d.recipe);show("#dTime",!d.recipe);show("#dFix",!!d.photo);$("#dNote").textContent=d.note;
  $("#dFav").innerHTML=ic("star",24);$("#dFav").classList.toggle("on",!!d.fav);
@@ -1090,7 +1090,7 @@ async function gpCred(cred){
 $("#gLink").onclick=async()=>{
  if(ACC.google.linked){if(!await dlg({title:"Odpojit Google?",text:"Přihlašovat se budeš jen heslem.",ok:"Odpojit"}))return;try{await api("/api/auth/google/unlink",{method:"POST"});toast("Google odpojen",{type:"ok"});accLoad()}catch(e){}return}
  $("#gpErr").textContent="";$("#gpPw").value="";show("#gp",true);gsiButton($("#gpBtn"),"link",gpCred)};
-$("#aForgot").onclick=()=>dlg({title:"Zapomenuté heslo",text:GCID?"Pokud máš účet propojený s Googlem, přihlas se tlačítkem Google, v Profilu zvol Heslo → Změnit a potvrď přes Google. Jinak na počítači se serverem spusť: python reset_password.py jmeno nove-heslo":"Na počítači se serverem spusť: python reset_password.py jmeno nove-heslo",ok:"Rozumím",noCancel:true});
+$("#aForgot").onclick=()=>dlg({title:"Zapomenuté heslo",text:GCID?"Pokud máš účet propojený s Googlem, přihlas se tlačítkem Google, v Profilu zvol Heslo → Změnit a potvrď přes Google. Jinak na počítači se serverem spusť: python tools/reset_password.py jmeno":"Na počítači se serverem spusť: python tools/reset_password.py jmeno",ok:"Rozumím",noCancel:true});
 // ---------- přihlášení ----------
 function showAuth(){show("#auth",true);if(GCID){show("#gBox",true);gsiButton($("#gBtn"),"login",googleLogin)}else show("#gBox",false)}
 async function auth(kind){$("#aErr").textContent="";const r=await fetch("/api/auth/"+kind,J("POST",{name:$("#aName").value,password:$("#aPass").value,code:$("#aCode").value}));const d=await r.json().catch(()=>({}));

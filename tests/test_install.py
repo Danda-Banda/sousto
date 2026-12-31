@@ -115,6 +115,20 @@ t("sousto-ctl: nevypisuje heslo (jen volá check_env)", "SITE_PASSWORD" not in c
 t(".env.example nemá zástupné heslo", not re.search(r"^SITE_PASSWORD=\S", open(os.path.join(ROOT, ".env.example"), encoding="utf-8").read(), re.M))
 t(".env.example popisuje ALLOW_PRIVATE_PROVIDERS s varováním", "ALLOW_PRIVATE_PROVIDERS=0" in open(os.path.join(ROOT, ".env.example"), encoding="utf-8").read() and "WARNING" in open(os.path.join(ROOT, ".env.example"), encoding="utf-8").read())
 
+# ---- the advice for a forgotten password points to the real script ----
+import glob, json
+page = open(os.path.join(ROOT, "static", "index.html"), encoding="utf-8").read()
+texts = {"index.html": page}
+for f in glob.glob(os.path.join(ROOT, "static", "i18n", "*.json")):
+    d = json.load(open(f, encoding="utf-8"))["dict"]
+    hits = {k: v for k, v in d.items() if "reset_password" in k}
+    t("%s: překlad má stejný klíč jako text v aplikaci" % os.path.basename(f), hits and all('"%s"' % k in page for k in hits), list(hits)[:1])
+    texts[os.path.basename(f)] = " | ".join(list(hits) + list(hits.values()))
+for name, text in texts.items():
+    cmds = re.findall(r"python (\S*reset_password\.py)((?: [^\s\"|]+)*)", text)
+    t("%s: rada k heslu vede na tools/reset_password.py" % name, cmds and all(c == "tools/reset_password.py" and os.path.isfile(os.path.join(ROOT, c)) for c, _ in cmds), cmds)
+    t("%s: rada k heslu nepíše heslo do příkazu" % name, all(len(a.split()) == 1 for _, a in cmds), cmds)
+
 print("passed", ok, "failed", fail)
 shutil.rmtree(TMP, ignore_errors=True)
 sys.exit(1 if fail else 0)

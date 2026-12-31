@@ -343,6 +343,20 @@ t("import: cizí data nedotčena", cnt("select count(*) from entries where user_
 r = m.import_full(bk, Req(), uc)
 t("import podruhé: nic nového (idempotentní)", r["meals"] == 0 and r["duplicates"] == len(bk["meals"]) and r["water_days"] == 0 and r["recipes"] == 0 and r["corrections"] == 0 and r["settings"] == "kept", r)
 t("import: počet jídel se nezměnil", cnt("select count(*) from entries where user_id=?", uc) == len(bk["meals"]))
+# plate, calib and second travel with the full backup
+m.put_settings({"plate": 27, "calib": True, "second": "never"}, ua)
+bk2 = json.loads(rbody(m.export_full(0, ua)))
+t("export: obsahuje talíř, kalibraci a druhého poskytovatele", {k: bk2["settings"].get(k) for k in ("plate", "calib", "second")} == {"plate": 27, "calib": True, "second": "never"}, bk2["settings"])
+ug1 = m.current_user(Req(), m.register(C(name="gustav", password="Heslo-Gustav-1"), Req("203.0.113.74"))["token"])
+m.import_full(bk2, Req(), ug1); s1 = m.get_settings(ug1)
+t("import: talíř, kalibrace a druhý poskytovatel se obnoví", (s1["plate"], s1["calib"], s1["second"]) == (27, True, "never"), s1)
+ug2 = m.current_user(Req(), m.register(C(name="hana", password="Heslo-Hana-123"), Req("203.0.113.75"))["token"])
+m.put_settings({"plate": 22, "second": "uncertain"}, ug2); m.import_full(bk2, Req(), ug2); s2 = m.get_settings(ug2)
+t("import: vlastní nastavení účtu se nepřepíše, chybějící se doplní", (s2["plate"], s2["second"], s2["calib"]) == (22, "uncertain", True), s2)
+ug3 = m.current_user(Req(), m.register(C(name="ivan", password="Heslo-Ivan-123"), Req("203.0.113.76"))["token"])
+m.import_full({"app": "sousto", "format": 1, "settings": {"plate": 99, "calib": "ano", "second": "vzdy"}}, Req(), ug3); s3 = m.get_settings(ug3)
+t("import: neplatné hodnoty talíře a druhého poskytovatele se ignorují", (s3["plate"], s3["calib"], s3["second"]) == (None, False, "always"), s3)
+m.put_settings({"plate": "", "calib": False, "second": "always"}, ua)   # další testy čekají výchozí nastavení
 # nevalidní a zlomyslné vstupy
 ud = m.current_user(Req(), m.register(C(name="dave", password="Heslo-Dave-123"), Req("203.0.113.71"))["token"])
 for bad, label in [({"app": "jiny", "format": 1}, "špatná aplikace"), ({"app": "sousto", "format": 2}, "špatný formát"), ({}, "prázdný objekt"),

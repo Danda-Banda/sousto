@@ -1966,7 +1966,7 @@ def auto_backup_once():
     """Spustí tools/backup.py (stejná logika jako ruční záloha) a volitelně zkopíruje výsledek do BACKUP_COPY_DIR. Vrací (ok, text), nikdy nevyhodí výjimku."""
     try:
         env = dict(os.environ, SOUSTO_DATA=str(DATA_DIR))
-        r = subprocess.run([sys.executable, str(BACKUP_SCRIPT)], capture_output=True, text=True, timeout=600, env=env)
+        r = subprocess.run([sys.executable, str(BACKUP_SCRIPT)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, env=env)
     except (OSError, subprocess.SubprocessError) as e:
         print("Automatická záloha selhala:", str(e)[:200])
         return False, str(e)[:200]
@@ -1982,8 +1982,17 @@ def auto_backup_once():
             tmp = dst / (name + ".tmp")
             shutil.rmtree(tmp, ignore_errors=True)
             shutil.copytree(DATA_DIR / "backups" / name, tmp)
-            shutil.rmtree(dst / name, ignore_errors=True)
-            tmp.rename(dst / name)
+            aside = dst / (name + ".old")   # dnešní kopie se maže až po úspěšném přejmenování nové
+            if (dst / name).exists():
+                shutil.rmtree(aside, ignore_errors=True)
+                (dst / name).rename(aside)
+            try:
+                tmp.rename(dst / name)
+            except OSError:
+                if aside.exists() and not (dst / name).exists():
+                    aside.rename(dst / name)
+                raise
+            shutil.rmtree(aside, ignore_errors=True)
             _prune_backups(dst)
         except OSError as e:
             print("Kopie zálohy do BACKUP_COPY_DIR selhala:", str(e)[:200])
@@ -2516,7 +2525,7 @@ def export_full(photos: int = 1, uid: int = Depends(current_user)):
         except ValueError:
             return []
     out = {"app": "sousto", "format": BACKUP_FORMAT, "exported": datetime.now().isoformat(timespec="seconds"),
-           "settings": {k: st[k] for k in ("profile", "custom", "glass") if k in st},
+           "settings": {k: st[k] for k in ("profile", "custom", "glass", "plate", "calib", "second") if k in st},
            "meals": [{**{k: r[k] for k in ("day", "ts", "name", "kcal", "protein", "carbs", "sugar", "fat", "fiber", "satfat", "salt", "health", "fav")},
                       "items": parse(r["items"]), "thumb": r["thumb"] if photos else None} for r in meals],
            "water": [{"day": r["day"], "ml": r["ml"]} for r in water],
@@ -2645,6 +2654,17 @@ def import_full(data: dict, request: Request, uid: int = Depends(current_user)):
             st = {}
         inc, n["settings"] = data.get("settings"), "none"
         if isinstance(inc, dict):
+            extra = {}   # talíř, kalibrace a druhý poskytovatel: doplní se jen to, co účet ještě nemá
+            if PLATE_MIN <= to_float(inc.get("plate")) <= PLATE_MAX:
+                extra["plate"] = int(round(to_float(inc["plate"])))
+            if isinstance(inc.get("calib"), bool):
+                extra["calib"] = inc["calib"]
+            if inc.get("second") in ("always", "uncertain", "never"):
+                extra["second"] = inc["second"]
+            extra = {k: v for k, v in extra.items() if k not in st}
+            if extra:
+                st = {**st, **extra}
+                c.execute("UPDATE users SET settings = ? WHERE id = ?", (json.dumps(st), uid))
             if st.get("profile") or st.get("custom"):
                 n["settings"] = "kept"
             else:

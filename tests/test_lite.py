@@ -1,0 +1,109 @@
+"""Sousto Lite in a real browser. Run:  python tests/test_lite.py
+Sousto Lite ve skutečném prohlížeči. Spuštění:  python tests/test_lite.py
+
+The page is the generated docs/lite (run python tools/build_lite.py after changing static/ or tools/lite_adapter.js). There is no server,
+the adapter keeps data in localStorage; the AI provider is a fake answered by this file, nothing goes to the network.
+Needs Playwright like tests/test_ui.py; without it exits with 0, unless SOUSTO_REQUIRE_UI=1.
+"""
+import asyncio, os, sys, json, tempfile, shutil
+for _s in (sys.stdout, sys.stderr):
+    try: _s.reconfigure(encoding="utf-8", errors="replace")
+    except Exception: pass
+
+REQUIRE = os.environ.get("SOUSTO_REQUIRE_UI") == "1"
+def skip(why):
+    print(("MISSING (required) / CHYBÍ (vyžadováno): " if REQUIRE else "SKIPPED / PŘESKOČENO: ") + why)
+    sys.exit(1 if REQUIRE else 0)
+try:
+    from playwright.async_api import async_playwright
+except ImportError as e:
+    skip("playwright is not installed / není nainstalován: %s" % e)
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+LITE = os.path.join(ROOT, "docs", "lite")
+ok = fail = 0
+def t(name, cond, extra=""):
+    global ok, fail
+    if cond: ok += 1
+    else: fail += 1; print("FAIL", name, extra)
+
+AI = {"items": [{"name": "Rýže", "grams": 100, "kcal_per_100g": 130}], "health": -3, "note": ""}
+async def handler(route):
+    url = route.request.url
+    if url.startswith("https://generativelanguage.googleapis.com/"):
+        await route.fulfill(status=200, content_type="application/json", headers={"access-control-allow-origin": "*", "access-control-allow-headers": "*"},
+                            body=json.dumps({"candidates": [{"content": {"parts": [{"text": json.dumps(AI)}]}}]})); return
+    path = url.split("lite.test", 1)[-1].split("?")[0].lstrip("/") or "index.html"
+    f = os.path.join(LITE, path)
+    if "lite.test" in url and os.path.isfile(f): await route.fulfill(path=f)
+    else: await route.fulfill(status=404, body="")
+
+async def open_page(browser, saved=None):
+    ctx = await browser.new_context(viewport={"width": 390, "height": 844}, locale="cs-CZ", service_workers="block")
+    await ctx.route("**/*", handler)
+    if saved is not None:   # only before the first load, a reload must see what the app saved
+        await ctx.add_init_script("if(!localStorage.getItem('sousto-lite'))localStorage.setItem('sousto-lite',%s)" % json.dumps(json.dumps(saved)))
+    page = await ctx.new_page(); errs = []; page.on("pageerror", lambda e: errs.append(str(e)[:200]))
+    await page.goto("http://lite.test/"); await page.wait_for_timeout(1200)
+    return ctx, page, errs
+
+API = "(async([u,m,b])=>{const r=await fetch(u,{method:m,body:b?JSON.stringify(b):undefined});return{status:r.status,body:await r.json()}})"
+STORED = "JSON.parse(localStorage.getItem('sousto-lite'))"
+def meal(name, **extra):
+    return {"day": "2026-11-01", "ts": "12:00", "name": name, "kcal": 100, "protein": 1, "carbs": 1, "fat": 1, "items": [], **extra}
+
+async def edit_and_delete(page, label):
+    meals = (await page.evaluate(STORED))["meals"]
+    ids = [m.get("id") for m in meals]
+    t(label + ": každé jídlo má vlastní číselné ID", all(isinstance(i, int) and i > 0 for i in ids) and len(set(ids)) == len(ids), ids)
+    if not all(ids): return
+    r = await page.evaluate(API, ["/api/meals/%s" % ids[0], "PUT", {"name": "Upravené"}])
+    t(label + ": jídlo jde upravit", r["status"] == 200 and r["body"]["name"] == "Upravené" and r["body"]["id"] == ids[0], r)
+    r = await page.evaluate(API, ["/api/meals/%s" % ids[1], "DELETE", None])
+    left = [m.get("id") for m in (await page.evaluate(STORED))["meals"]]
+    t(label + ": jídlo jde smazat", r["status"] == 200 and ids[1] not in left and len(left) == len(ids) - 1, (r, left))
+
+async def main():
+    tmp = tempfile.mkdtemp(prefix="sousto-lite-")
+    try:
+        async with async_playwright() as p:
+            try: browser = await p.chromium.launch(executable_path=os.environ.get("SOUSTO_CHROMIUM") or None)
+            except Exception as e: skip("Chromium cannot be started / Chromium nejde spustit: %s" % str(e)[:200])
+
+            # restore: a server backup has no meal ids; duplicate ids in a file must not stay duplicate
+            ctx, page, errs = await open_page(browser)
+            backup = os.path.join(tmp, "zaloha.json")
+            with open(backup, "w", encoding="utf-8") as f:
+                json.dump({"meals": [meal("A"), meal("B"), meal("C", id=7), meal("D", id=7)], "water": {}, "settings": {}}, f)
+            page.on("dialog", lambda d: asyncio.ensure_future(d.accept()))
+            await page.set_input_files("#li", backup); await page.wait_for_timeout(1500)
+            await edit_and_delete(page, "obnova ze zálohy")
+            t("obnova ze zálohy: bez chyb na stránce", not errs, errs)
+            await ctx.close()
+
+            # meals already saved without ids by the old restore are repaired on start
+            ctx, page, errs = await open_page(browser, {"meals": [meal("A", health=-4), meal("B"), meal("C", id=5)], "water": {}, "providers": []})
+            data = await page.evaluate(STORED)
+            t("uložená jídla bez ID: ID 5 zůstalo, nic se neztratilo", [m["name"] for m in data["meals"]] == ["A", "B", "C"] and data["meals"][2]["id"] == 5, data["meals"])
+            t("uložené záporné skóre zdravosti se opraví na 0", data["meals"][0].get("health") == 0, data["meals"][0])
+            await edit_and_delete(page, "už uložená jídla")
+            await ctx.close()
+
+            # the health score from the AI is kept in 0 to 10
+            prov = {"id": 1, "name": "fake", "base_url": "https://generativelanguage.googleapis.com/v1beta/openai", "api_key": "test-key", "model": "m1", "timeout": 5}
+            ctx, page, errs = await open_page(browser, {"meals": [], "water": {}, "providers": [prov]})
+            for raw, want in ((-3, 0), (14, 10), (7, 7)):
+                AI["health"] = raw
+                job = await page.evaluate(API, ["/api/analyze_text", "POST", {"text": "rýže", "lang": "cs"}])
+                res = (await page.evaluate(API, ["/api/job/" + job["body"]["job"], "GET", None]))["body"]
+                t("zdravost od AI %s se uloží jako %s" % (raw, want), bool(res.get("result")) and res["result"]["health"] == want, res)
+            r = await page.evaluate(API, ["/api/meals", "POST", meal("Z", health=-2)])
+            t("uložení jídla: záporná zdravost se neuloží", r["body"]["health"] == 0, r)
+            await ctx.close()
+            await browser.close()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+asyncio.run(main())
+print("passed", ok, "failed", fail)
+sys.exit(1 if fail else 0)

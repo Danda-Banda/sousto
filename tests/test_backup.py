@@ -123,6 +123,34 @@ try:
     r = run([sys.executable, os.path.join(base, "empty", "tools", "reset_password.py"), "u", "--stdin"], os.path.join(base, "empty"), input_text="Nove-Heslo-1234\n")
     t("V-60 reset_password: bez data.db skončí chybou a nevytvoří prázdnou databázi", r.returncode != 0 and not os.path.exists(os.path.join(base, "empty", "data.db")), (r.returncode, r.stderr[-150:]))
 
+    # today's copy must survive when the new one cannot be put in its place
+    base = os.path.join(TMP, "h"); proj = os.path.join(base, "proj"); os.makedirs(base); project(proj)
+    bk = os.path.join(base, "bk"); script = os.path.join(proj, "tools", "backup.py")
+    run([sys.executable, script, bk], proj)
+    day = os.path.join(bk, "sousto-" + __import__("datetime").date.today().isoformat())
+    open(os.path.join(day, "prvni.txt"), "w").write("x")
+    broken = ("import pathlib, runpy, sys\norig = pathlib.Path.rename\n"
+              "def rename(self, target):\n    if self.name.endswith('.tmp'): raise OSError('simulated')\n    return orig(self, target)\n"
+              "pathlib.Path.rename = rename\nsys.argv = [sys.argv[1], sys.argv[2]]\nrunpy.run_path(sys.argv[0], run_name='__main__')\n")
+    r = run([sys.executable, "-c", broken, script, bk], proj)
+    t("selhané přejmenování: skončí chybou", r.returncode != 0, (r.returncode, r.stdout))
+    t("selhané přejmenování: dnešní záloha zůstala celá", os.path.isfile(os.path.join(day, "data.db")) and os.path.isfile(os.path.join(day, "prvni.txt")), os.listdir(bk))
+    r = run([sys.executable, script, bk], proj)
+    t("další záloha projde a nezůstanou pomocné složky", r.returncode == 0 and os.listdir(bk) == [os.path.basename(day)] and not os.path.exists(os.path.join(day, "prvni.txt")), (r.returncode, os.listdir(bk)))
+
+    # the server: its message is readable and the copy in BACKUP_COPY_DIR survives a failed rename
+    copy = os.path.join(base, "kopie")
+    code = ("import json, pathlib, main as m\nm.BACKUP_COPY_DIR = %r\nfirst = m.auto_backup_once()\n"
+            "name = next(p for p in pathlib.Path(m.BACKUP_COPY_DIR).iterdir())\n(name / 'prvni.txt').write_text('x')\norig = pathlib.Path.rename\n"
+            "def rename(self, target):\n    if self.name.endswith('.tmp') and self.parent.name == 'kopie': raise OSError('simulated')\n    return orig(self, target)\n"
+            "pathlib.Path.rename = rename\nsecond = m.auto_backup_once()\n"
+            "print(json.dumps([first, second, (name / 'data.db').is_file(), (name / 'prvni.txt').is_file()]))\n") % copy
+    r = run([sys.executable, "-c", code], proj, {"PYTHONUTF8": "0", "PYTHONIOENCODING": "utf-8"})
+    try: first, second, has_db, has_old = __import__("json").loads(r.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError): first, second, has_db, has_old = [False, ""], [False, ""], False, False
+    t("server: hlášení zálohy je čitelné i s češtinou", first[0] and "OK:" in first[1] and "uživatelů" in first[1], (first, r.stderr[-300:]))
+    t("server: kopie z dneška přežije selhané přejmenování", has_db and has_old and "selhala" in second[1], (second, has_db, has_old, r.stderr[-300:]))
+
     # nothing to back up
     base = os.path.join(TMP, "e"); os.makedirs(os.path.join(base, "proj", "tools")); shutil.copy(os.path.join(ROOT, "tools", "backup.py"), os.path.join(base, "proj", "tools"))
     r = run([sys.executable, os.path.join(base, "proj", "tools", "backup.py")], os.path.join(base, "proj"))
