@@ -116,6 +116,35 @@ async def main():
             t("už obnovená voda ve tvaru serveru se opraví", r["ml"] == 500, r)
             await ctx.close()
 
+            # own daily goals behave like on the server: applied, merged, limited, removable
+            ctx, page, errs = await open_page(browser)
+            put = lambda custom: page.evaluate(API, ["/api/settings", "PUT", {"custom": custom}])
+            r = (await put({"kcal": 1800}))["body"]
+            t("vlastní cíl bez dotazníku platí", r["kcal"] == 1800 and r["custom"] == {"kcal": 1800} and r["protein"] == 125, r)
+            r = (await put({"protein": 9999}))["body"]
+            t("další vlastní cíl nesmaže první a drží se v mezích", r["kcal"] == 1800 and r["protein"] == 500, r)
+            r = (await put({"kcal": None}))["body"]
+            t("smazaný vlastní cíl se vrátí na výchozí", r["kcal"] == 2000 and r["protein"] == 500, r)
+            await page.evaluate(API, ["/api/profile", "PUT", {"sex": "f", "age": 34, "height": 170, "weight": 65, "activity": 1.55, "goal": "maintain"}])
+            await page.reload(); await page.wait_for_timeout(1200)
+            await page.evaluate("go(2)"); await page.wait_for_timeout(500)
+            await page.evaluate("saveCustom('carbs','300')"); await page.wait_for_timeout(500)
+            shown = await page.evaluate("({v:S.set.carbs,f:document.querySelector('#g_carbs').value,k:S.set.kcal})")
+            t("ruční změna v Profilu se hned zobrazí", shown["v"] == 300 and shown["f"] == "300" and shown["k"] != 2000, shown)
+            await page.reload(); await page.wait_for_timeout(1200)
+            t("ruční změna vydrží po znovuotevření", await page.evaluate("S.set.carbs") == 300)
+            await page.evaluate("go(2);document.querySelector('#goalReset').click()"); await page.wait_for_timeout(500)
+            after = await page.evaluate("({v:S.set.carbs,rec:S.set.recommended.carbs,custom:S.set.custom})")
+            t("návrat k doporučeným cílům funguje", after["v"] == after["rec"] == 281 and after["custom"] == {}, after)
+            t("vlastní cíle: bez chyb na stránce", not errs, errs)
+            await ctx.close()
+
+            # a goal saved earlier that never took effect is applied on start
+            ctx, page, errs = await open_page(browser, {"meals": [], "water": {}, "providers": [], "settings": {"kcal": 2000, "custom": {"kcal": 1700}, "profile": None}})
+            r = (await page.evaluate(API, ["/api/settings", "GET", None]))["body"]
+            t("už uložený vlastní cíl se po spuštění projeví", r["kcal"] == 1700, r)
+            await ctx.close()
+
             # the health score from the AI is kept in 0 to 10
             prov = {"id": 1, "name": "fake", "base_url": "https://generativelanguage.googleapis.com/v1beta/openai", "api_key": "test-key", "model": "m1", "timeout": 5}
             ctx, page, errs = await open_page(browser, {"meals": [], "water": {}, "providers": [prov]})

@@ -4,13 +4,16 @@ const DEF={meals:[],water:{},key:"",model:"",settings:{kcal:2000,protein:125,sug
 const BASE={...DEF.settings};
 function targets(b){const g=b.goal,age=+b.age,h=+b.height,w=+b.weight,a=+b.activity,male=b.sex!=="f",R=Math.round,kcal=Math.max(male?1500:1200,(10*w+6.25*h-5*age+(male?5:-161))*a*({lose:.85,maintain:1,gain:1.1}[g]||1)),prot=w*({lose:2,maintain:1.6,gain:1.8}[g]||1.6),fat=kcal*.28/9;
 return{kcal:R(kcal/10)*10,protein:R(prot),fat:R(fat),sugar:R(kcal*.1/4),water:Math.min(4000,Math.max(1500,R(w*35/250)*250)),carbs:R(Math.max(50,(kcal-prot*4-fat*9)/4)),fiber:Math.min(38,Math.max(20,R(kcal*14/1000))),satfat:R(kcal*.1/9),salt:5}}
+const LIMITS={kcal:[800,8000],protein:[10,500],sugar:[0,500],fat:[10,400],water:[500,8000],carbs:[20,800],fiber:[5,100],satfat:[1,150],salt:[1,20]};   // jako GOAL_LIMITS v main.py
+function goals(st){const rec=st.profile?targets(st.profile):null,own=Object.fromEntries(Object.entries(st.custom||{}).filter(([k])=>k in LIMITS));for(const k in LIMITS)st[k]=own[k]??(rec||BASE)[k];st.custom=own;st.recommended=rec;return st}
+function setCustom(st,ch){const own={...st.custom};for(const[k,v]of Object.entries(ch)){if(!(k in LIMITS))continue;if(v===null||v===""||v===false)delete own[k];else own[k]=Math.round(Math.min(LIMITS[k][1],Math.max(LIMITS[k][0],+v||0)))}st.custom=own;goals(st)}
 // záloha ze serveru má jen profil a vlastní cíle, Lite drží i výsledná čísla
-function serverSettings(s={}){const o={};for(const k of["glass","plate","calib","second"])if(k in s)o[k]=s[k];const p=s.profile||null,custom=s.custom||{};if(p||Object.keys(custom).length){const rec=p?targets(p):null,own=Object.fromEntries(Object.entries(custom).filter(([k])=>k in BASE));for(const k of Object.keys(targets({})))o[k]=BASE[k];Object.assign(o,rec,own,{profile:p,recommended:rec,custom:own})}return o}
+function serverSettings(s={}){const o={};for(const k of["glass","plate","calib","second"])if(k in s)o[k]=s[k];if(s.profile||Object.keys(s.custom||{}).length)Object.assign(o,goals({profile:s.profile||null,custom:s.custom}));return o}
 const waterMap=w=>Array.isArray(w)?Object.fromEntries(w.filter(x=>x&&x.day).map(x=>[x.day,+x.ml||0])):w||{};   // server: [{day,ml}], Lite: {den: ml}
 let D=DEF;try{const old=JSON.parse(localStorage.getItem("lite")||"null"),now=JSON.parse(localStorage.getItem(KEY)||"null");D=Object.assign({},DEF,now||{});if(!now&&old){D.key=old.key||"";D.settings.kcal=old.goal||2000;D.meals=(old.meals||[]).map((m,i)=>({id:i+1,day:m.d,ts:"12:00",name:m.n,kcal:m.k,protein:m.b,carbs:m.s,sugar:0,fat:m.t,fiber:0,satfat:0,salt:0,thumb:null,health:null,fav:0,items:JSON.stringify([{name:m.n,grams:100,kcal_per_100g:m.k,protein_per_100g:m.b,carbs_per_100g:m.s,fat_per_100g:m.t}])}))}}catch(e){}
 const H=v=>v==null?v:Math.max(0,Math.min(10,+v||0));   // zdravost 0 až 10
 const ids=list=>{const seen=new Set();let n=list.reduce((a,m)=>Number.isInteger(m.id)&&m.id>a?m.id:a,0);for(const m of list){if(!Number.isInteger(m.id)||m.id<=0||seen.has(m.id))m.id=++n;seen.add(m.id);m.health=H(m.health)}return list};   // bez vlastního ID nejde jídlo upravit ani smazat
-D.meals=ids(D.meals||[]);D.water=waterMap(D.water);
+D.meals=ids(D.meals||[]);D.water=waterMap(D.water);if(D.settings.profile||Object.keys(D.settings.custom||{}).length)goals(D.settings);
 const save=()=>localStorage.setItem(KEY,JSON.stringify(D));save();
 localStorage.setItem("token","lite");localStorage.setItem("svSkip","1");navigator.storage?.persist?.().catch(()=>{});
 const out=(o,s=200)=>new Response(JSON.stringify(o),{status:s,headers:{"Content-Type":"application/json"}}),today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);
@@ -35,7 +38,8 @@ if(p==="/api/providers"){if(M==="POST"){const old=D.providers.find(x=>x.id===bod
 return out({items:D.providers.map(x=>({id:x.id,name:x.name,base_url:x.base_url,model:x.model||"automaticky",timeout:x.timeout,enabled:1,hint:x.api_key?"…"+x.api_key.slice(-4):"bez klíče"})),shared:false})}
 if(m=p.match(/^\/api\/providers\/(\d+)(\/test)?$/)){const x=D.providers.find(y=>y.id===+m[1]);if(!x)return out({detail:"Poskytovatel nenalezen"},404);if(M==="DELETE"){D.providers=D.providers.filter(y=>y!==x);save();return out({ok:true})}
 try{await run(x,'Vrať jen JSON {"ok":true}',{text:"test"});return out({results:[{ok:true,model:x.model}]})}catch(e){return out({results:[{ok:false,error:e.message}]})}}
-if(p==="/api/settings"){if(M!=="GET"){Object.assign(D.settings,body);save()}return out(D.settings)}
+if(p==="/api/settings"){if(M!=="GET"){const{custom,...rest}=body;Object.assign(D.settings,rest);if(custom)setCustom(D.settings,custom);save()}return out(D.settings)}
+if(p==="/api/settings/reset"){D.settings.custom={};goals(D.settings);save();return out(D.settings)}
 if(p==="/api/meals"){if(M==="POST"){const x=meal(body);x.id=Date.now();x.fav=0;D.meals.push(x);save();return out(x)}return out({day:q.get("day"),items:D.meals.filter(x=>x.day===(q.get("day")||today())).sort((a,b)=>b.ts.localeCompare(a.ts))})}
 if(m=p.match(/^\/api\/meals\/(\d+)/)){const i=D.meals.findIndex(x=>x.id===+m[1]);if(i<0)return out({detail:"Jídlo nenalezeno"},404);if(M==="DELETE")D.meals.splice(i,1);else D.meals[i]=meal(body,D.meals[i]);save();return out(D.meals[i]||{ok:true})}
 if(p==="/api/days"){const days={};D.meals.filter(x=>x.day>=q.get("start")&&x.day<=q.get("end")).forEach(x=>{const d=days[x.day]??={day:x.day,...Object.fromEntries(N.map(k=>[k,0]))};N.forEach(k=>d[k]+=x[k])});return out({days})}
