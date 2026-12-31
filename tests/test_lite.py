@@ -89,6 +89,33 @@ async def main():
             await edit_and_delete(page, "už uložená jídla")
             await ctx.close()
 
+            # a backup downloaded from the server has water as a list and only profile + own goals, not the resulting numbers
+            profile = {"sex": "f", "age": 34, "height": 170, "weight": 65, "activity": 1.55, "goal": "maintain"}
+            want = {"kcal": 1900, "protein": 104, "sugar": 54, "fat": 67, "water": 2250, "carbs": 281, "fiber": 30, "satfat": 24, "salt": 5,
+                    "glass": 300, "plate": 27, "calib": True, "second": "never"}   # what the server shows for this account
+            server = {"app": "sousto", "format": 1, "meals": [meal("Ze serveru")], "water": [{"day": "2026-11-01", "ml": 500}, {"day": "2026-11-02", "ml": 750}],
+                      "settings": {"profile": profile, "custom": {"kcal": 1900}, "glass": 300, "plate": 27, "calib": True, "second": "never"}}
+            lite = {"meals": [meal("Z Lite", id=3)], "water": {"2026-11-03": 250}, "settings": {"kcal": 2222}}
+            for label, data, water, goals in (("záloha ze serveru", server, {"2026-11-01": 500, "2026-11-02": 750}, want),
+                                              ("záloha z Lite", lite, {"2026-11-03": 250}, {"kcal": 2222})):
+                ctx, page, errs = await open_page(browser)
+                path = os.path.join(tmp, "b.json")
+                with open(path, "w", encoding="utf-8") as f: json.dump(data, f)
+                page.on("dialog", lambda d: asyncio.ensure_future(d.accept()))
+                await page.set_input_files("#li", path); await page.wait_for_timeout(1500)
+                got = {d: (await page.evaluate(API, ["/api/water?day=" + d, "GET", None]))["body"]["ml"] for d in water}
+                t(label + ": voda se obnoví", got == water, got)
+                st = (await page.evaluate(API, ["/api/settings", "GET", None]))["body"]
+                diff = {k: (st.get(k), v) for k, v in goals.items() if st.get(k) != v}
+                t(label + ": cíle a nastavení odpovídají", not diff and not errs, (diff, errs))
+                await ctx.close()
+
+            # water already restored in the server shape is repaired on start
+            ctx, page, errs = await open_page(browser, {"meals": [], "water": [{"day": "2026-11-01", "ml": 500}], "providers": []})
+            r = (await page.evaluate(API, ["/api/water?day=2026-11-01", "GET", None]))["body"]
+            t("už obnovená voda ve tvaru serveru se opraví", r["ml"] == 500, r)
+            await ctx.close()
+
             # the health score from the AI is kept in 0 to 10
             prov = {"id": 1, "name": "fake", "base_url": "https://generativelanguage.googleapis.com/v1beta/openai", "api_key": "test-key", "model": "m1", "timeout": 5}
             ctx, page, errs = await open_page(browser, {"meals": [], "water": {}, "providers": [prov]})
