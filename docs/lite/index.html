@@ -625,7 +625,7 @@ function itemsOf(m){let it=[];try{it=JSON.parse(m.items||"[]")}catch(e){}
  if(!it.length&&m.kcal>0)it=[{name:m.name,grams:100,kcal_per_100g:m.kcal,protein_per_100g:m.protein||0,carbs_per_100g:m.carbs||0,sugar_per_100g:m.sugar||0,fat_per_100g:m.fat||0,fiber_per_100g:m.fiber||0,satfat_per_100g:m.satfat||0,salt_per_100g:m.salt||0}];   // jídlo zadané jen součty se otevře se součty, ne s nulami
  return it}
 function openSaved(m){const it=itemsOf(m);openDet({id:m.id,ts:m.ts,thumb:m.thumb,items:it,name:m.name,nameEdited:true,health:m.health||0,note:"",mult:1,fav:!!m.fav})}
-function openDet(d){d.extra=d.extra||[];S.det=d;$("#dSt").textContent="";$("#dPhoto").classList.remove("scan");openSheet();renderDet()}
+function openDet(d){d.extra=d.extra||[];d.err=null;S.det=d;show("#dErr",false);show("#dErrR",false);$("#dErrR").textContent="";$("#dSt").textContent="";$("#dPhoto").classList.remove("scan");openSheet();renderDet()}
 function shortName(items){if(!items.length)return"";const s=[...items].sort((a,b)=>calc(b).k-calc(a).k).map(i=>String(i.name).trim()),cut=(t,n)=>t.length>n?t.slice(0,n-1).trimEnd()+"…":t;
  if(s.length===1)return cut(s[0],30);if(s.length===2){const j=s[0]+" + "+s[1];return j.length<=30?j:cut(s[0],18)+" + "+cut(s[1],9)}return cut(s[0],16)+" + "+cut(s[1],10)+" +"+(s.length-2)}
 function setPhoto(src){const u=src?`url("${src}")`:"none";$("#dPimg").style.backgroundImage=u;$("#dBg").style.backgroundImage=u;$("#dPhoto").classList.toggle("nophoto",!src)}
@@ -683,7 +683,7 @@ function aiErr(m){const alt=["Popsat textem",()=>{closeDet();show("#txt",true)}]
  if(/K poskytovateli AI se nepodařilo|vyčerpaný limit|chybu na své straně/.test(m))return{t:"AI je teď nedostupná",b:m.split(" [")[0],a:[retry,alt]};
  if(/neodpověděl|timeout|časový limit/i.test(m))return{t:"AI neodpověděla",b:"Zkus to znovu za chvíli, případně vyfoť jídlo při lepším světle nebo ho popiš textem.",a:[retry,alt]};
  return{t:"AI jídlo nepoznala",b:"Zkus to znovu, vyfoť jídlo z jiného úhlu nebo při lepším světle, případně ho popiš textem.",a:[retry,alt]}}
-function showErr(d,m,reset){const e=aiErr(m);const rr=$("#dErrR");rr.classList.toggle("hidden",!reset);rr.innerHTML=reset?`<span>Denní limit Gemini se obnoví v</span> <span translate="no">${esc(reset)}</span>.`:"";d.err=e;$("#dErrIc").innerHTML=ic("alert",20,"var(--danger-t)");$("#dErrT").textContent=e.t;$("#dErrB").textContent=e.b;
+function showErr(d,m,reset){if(d!==S.det)return;const e=aiErr(m);const rr=$("#dErrR");rr.classList.toggle("hidden",!reset);rr.innerHTML=reset?`<span>Denní limit Gemini se obnoví v</span> <span translate="no">${esc(reset)}</span>.`:"";d.err=e;$("#dErrIc").innerHTML=ic("alert",20,"var(--danger-t)");$("#dErrT").textContent=e.t;$("#dErrB").textContent=e.b;
  [["#eRetry",e.a[0]],["#eAlt",e.a[1]]].forEach(([s,a])=>{const b=$(s);b.classList.toggle("hidden",!a);if(a){b.textContent=a[0];b.onclick=()=>a[1]()}});show("#dErr",true);$("#dSt").textContent="";renderMore()}
 function renderMore(){const d=S.det;if(!d)return;const on=!!d.photo&&!d.busy&&!d.err;show("#dMore",on);if(!on)return;const nm=!!d.needMore,ex=d.extra||[];
  $("#dMore").classList.toggle("warn",nm);$("#dMoreT").textContent=nm?d.needMore:"Chceš přesnější výsledek? Přidej fotku ingrediencí nebo jiného úhlu.";

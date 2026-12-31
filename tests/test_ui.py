@@ -131,6 +131,7 @@ async def api(method, path, q, data):
         if path == "/api/corrections": return 200, m.list_corrections(UID)
         if path == "/api/providers": return 200, {"items": [{"id": 1, "name": "fake", "base_url": "https://x.invalid/v1", "model": "m", "key_hint": "…1234"}], "shared": False}   # no "add an AI key" dialog on start
         if path.startswith("/api/analyze"):
+            if ANALYZE[0] == "slowfail": await asyncio.sleep(0.8); raise m.HTTPException(409, "Analýza selhala.")
             if ANALYZE[0] == "nokey": raise m.HTTPException(409, "Nemáš nastavený žádný AI klíč. Přidej ho v Nastavení.")
             await hang()
         return 200, {}
@@ -268,6 +269,29 @@ async def main():
         st2 = await page.evaluate("({dis:document.querySelector('#dDone').disabled,st:document.querySelector('#dSt').textContent})")
         print("   info V-23 po chybě textové analýzy:", st2)
         t("V-23 po chybě textové analýzy se zobrazí chyba a Uložit není zablokované", st2["st"] != "" and not st2["dis"], st2)
+        ANALYZE[0] = "ok"
+
+        # V-65: the error card belongs to one analysis, it must not stay on the next detail
+        CARD = "({card:!document.querySelector('#dErr').classList.contains('hidden'),reset:!document.querySelector('#dErrR').classList.contains('hidden'),retry:!!document.querySelector('#eRetry').offsetParent,err:!!S.det.err})"
+        PHOTO = "const f=new File([new Uint8Array(10)],'a.jpg',{type:'image/jpeg'});openDet({id:null,ts:'12:00',photo:f,photoUrl:URL.createObjectURL(f),items:[],name:'',nameEdited:false,health:0,note:'',mult:1});void runAI('')"
+        ANALYZE[0] = "ratereset"
+        await page.evaluate("closeDet()"); await page.wait_for_timeout(700)
+        await page.evaluate("(()=>{%s})()" % PHOTO); await page.wait_for_timeout(900)
+        before = await page.evaluate(CARD)
+        t("V-65 příprava: po chybě je karta vidět i s časem obnovy", before["card"] and before["reset"], before)
+        await page.evaluate("closeDet()"); await page.wait_for_timeout(700)
+        await page.evaluate(det()); await page.wait_for_timeout(500)
+        after = await page.evaluate(CARD)
+        t("V-65 po chybě, zavření a otevření jiného jídla karta není vidět", not any(after.values()), after)
+        # the same when the failure arrives only after another meal has been opened
+        ANALYZE[0] = "slowfail"
+        await page.evaluate("closeDet()"); await page.wait_for_timeout(700)
+        await page.evaluate("(()=>{%s})()" % PHOTO); await page.wait_for_timeout(200)
+        await page.evaluate("closeDet()"); await page.wait_for_timeout(100)
+        await page.evaluate(det()); await page.wait_for_timeout(1500)
+        late = await page.evaluate(CARD)
+        t("V-65 pozdní chyba cizí analýzy se na otevřeném jídle neukáže", not any(late.values()), late)
+        await page.evaluate("closeDet()"); await page.wait_for_timeout(700)
         ANALYZE[0] = "ok"
 
         # P-03: photos are shrunk before the upload (server size + 60 px, JPEG 0.8)
