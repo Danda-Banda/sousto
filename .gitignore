@@ -7,3 +7,8 @@ data.db-*
 security.log
 *.zip
 backups/
+
+# internal notes, never publish
+SOUSTO_KONTEXT.md
+SOUSTO_PLAN.md
+podklady/
