@@ -28,9 +28,17 @@ def t(name, cond, extra=""):
     else: fail += 1; print("FAIL", name, extra)
 
 AI = {"items": [{"name": "Rýže", "grams": 100, "kcal_per_100g": 130}], "health": -3, "note": ""}
+FAIL = {"mode": None}   # None = the AI answers, a number = that status, "offline", "slow", "garbage"
+CORS = {"access-control-allow-origin": "*", "access-control-allow-headers": "*"}
 async def handler(route):
     url = route.request.url
     if url.startswith("https://generativelanguage.googleapis.com/"):
+        mode = FAIL["mode"]
+        if mode == "offline": await route.abort(); return
+        if mode == "slow": await asyncio.sleep(2.5)
+        if mode == "garbage": await route.fulfill(status=200, headers=CORS, body=json.dumps({"candidates": [{"content": {"parts": [{"text": "nevím"}]}}]})); return
+        if mode == "badkey": await route.fulfill(status=400, headers=CORS, body=json.dumps({"error": {"message": "API key not valid.", "details": [{"reason": "API_KEY_INVALID"}]}})); return
+        if isinstance(mode, int): await route.fulfill(status=mode, headers=CORS, body="{}"); return
         await route.fulfill(status=200, content_type="application/json", headers={"access-control-allow-origin": "*", "access-control-allow-headers": "*"},
                             body=json.dumps({"candidates": [{"content": {"parts": [{"text": json.dumps(AI)}]}}]})); return
     path = url.split("lite.test", 1)[-1].split("?")[0].lstrip("/") or "index.html"
@@ -155,6 +163,37 @@ async def main():
                 t("zdravost od AI %s se uloží jako %s" % (raw, want), bool(res.get("result")) and res["result"]["health"] == want, res)
             r = await page.evaluate(API, ["/api/meals", "POST", meal("Z", health=-2)])
             t("uložení jídla: záporná zdravost se neuloží", r["body"]["health"] == 0, r)
+            await ctx.close()
+            # every failure gets the same heading and buttons as in the server version
+            PHOTO = """(async()=>{const c=document.createElement('canvas');c.width=c.height=64;const b=await new Promise(r=>c.toBlob(r,'image/jpeg'));
+              const f=new File([b],'a.jpg',{type:'image/jpeg'});openDet({id:null,ts:'12:00',photo:f,photoUrl:URL.createObjectURL(f),items:[],name:'',nameEdited:false,health:0,note:'',mult:1});void runAI('')})()"""
+            CARD = "({shown:!document.querySelector('#dErr').classList.contains('hidden'),t:document.querySelector('#dErrT').textContent,b:document.querySelector('#dErrB').textContent,a:[...document.querySelectorAll('#eRetry,#eAlt')].filter(e=>!e.classList.contains('hidden')).map(e=>e.textContent)})"
+            fast = dict(prov, timeout=1)
+            gone, bad, lost, silent, unknown = "AI je teď nedostupná", "AI poskytovatel nefunguje", "Analýza se nespojila", "AI neodpověděla", "AI jídlo nepoznala"
+            again, profile = ["Zkusit znovu", "Popsat textem"], ["Otevřít Profil", "Zkusit znovu"]
+            for mode, title, body, buttons, p_ in ((429, gone, "vyčerpaný limit", again, fast), (401, bad, "Klíč AI poskytovatele", profile, fast),
+                    (403, bad, "Klíč AI poskytovatele", profile, dict(fast, model="")), ("badkey", bad, "Klíč AI poskytovatele", profile, fast),
+                    (404, bad, "Model nebo adresa API", profile, fast), (400, bad, "požadavek odmítl", profile, fast), (500, gone, "chybu na své straně", again, fast),
+                    ("offline", lost, "Zkontroluj připojení", ["Zkusit znovu", "Uložit na později"], fast), ("slow", silent, "Zkus to znovu za chvíli", again, fast),
+                    ("garbage", unknown, "Zkus to znovu", again, fast)):
+                FAIL["mode"] = mode
+                ctx, page, errs = await open_page(browser, {"meals": [], "water": {}, "providers": [p_]})
+                await page.evaluate(PHOTO); await page.wait_for_timeout(3500 if mode == "slow" else 1200)
+                c = await page.evaluate(CARD)
+                t("chyba %s: nadpis, text a tlačítka" % mode, c["shown"] and c["t"] == title and body in c["b"] + "" and c["a"] == buttons and not errs, (c, errs))
+                await ctx.close()
+            FAIL["mode"] = None
+
+            # without a provider the same dialog as on the server, and nothing keeps spinning
+            ctx, page, errs = await open_page(browser, {"meals": [], "water": {}, "providers": []})
+            await page.evaluate("document.querySelectorAll('button').forEach(b=>{if(b.textContent==='Později')b.click()})"); await page.wait_for_timeout(900)
+            await page.evaluate(PHOTO); await page.wait_for_timeout(900)
+            txt = await page.inner_text("body")
+            t("bez poskytovatele: okno AI klíč chybí", "AI klíč chybí" in txt and "Přidat klíč" in txt, txt[-200:])
+            st = await page.evaluate("({s:document.querySelector('#dSt').textContent,e:!document.querySelector('#dErr').classList.contains('hidden')})")
+            t("bez poskytovatele: nezůstane kolečko ani karta „nepoznala“", st == {"s": "", "e": False}, st)
+            r = await page.evaluate(API, ["/api/analyze_text", "POST", {"text": "rýže", "lang": "cs"}])
+            t("bez poskytovatele: text odpoví jako server (409)", r["status"] == 409 and "AI klíč" in r["body"].get("detail", ""), r)
             await ctx.close()
             await browser.close()
     finally:

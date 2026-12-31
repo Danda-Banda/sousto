@@ -682,6 +682,7 @@ function aiErr(m){const alt=["Popsat textem",()=>{closeDet();show("#txt",true)}]
  if(/Klíč AI poskytovatele|Model nebo adresa API|požadavek odmítl|Adresa AI poskytovatele/.test(m))return{t:"AI poskytovatel nefunguje",b:m.split(" [")[0],a:[["Otevřít Profil",()=>{closeDet();go(2)}],retry]};
  if(/K poskytovateli AI se nepodařilo|vyčerpaný limit|chybu na své straně/.test(m))return{t:"AI je teď nedostupná",b:m.split(" [")[0],a:[retry,alt]};
  if(/neodpověděl|timeout|časový limit/i.test(m))return{t:"AI neodpověděla",b:"Zkus to znovu za chvíli, případně vyfoť jídlo při lepším světle nebo ho popiš textem.",a:[retry,alt]};
+ if(S.det&&S.det.had)return{t:"Nová analýza se nepovedla",b:"Zůstává předchozí výsledek. Můžeš to zkusit znovu.",a:[retry,alt]};
  return{t:"AI jídlo nepoznala",b:"Zkus to znovu, vyfoť jídlo z jiného úhlu nebo při lepším světle, případně ho popiš textem.",a:[retry,alt]}}
 function showErr(d,m,reset){if(d!==S.det)return;const e=aiErr(m);const rr=$("#dErrR");rr.classList.toggle("hidden",!reset);rr.innerHTML=reset?`<span>Denní limit Gemini se obnoví v</span> <span translate="no">${esc(reset)}</span>.`:"";d.err=e;$("#dErrIc").innerHTML=ic("alert",20,"var(--danger-t)");$("#dErrT").textContent=e.t;$("#dErrB").textContent=e.b;
  [["#eRetry",e.a[0]],["#eAlt",e.a[1]]].forEach(([s,a])=>{const b=$(s);b.classList.toggle("hidden",!a);if(a){b.textContent=a[0];b.onclick=()=>a[1]()}});show("#dErr",true);$("#dSt").textContent="";renderMore()}
@@ -699,9 +700,9 @@ function modelStatus(r){const T=x=>`<span>${x}</span>`;if(!r.items.length)return
  if(sp!=null)lv=T(sp<.15?"Modely se shodují":sp<.3?"Modely se částečně liší":"Modely se liší");
  else if(r.configured>=2)lv=T("Druhý model selhal")+": "+esc(((r.failed||[])[0]||"").slice(0,240));
  return lv+(r.estimates.length>1?` · <span translate="no">${Math.min(...r.estimates)}–${Math.max(...r.estimates)} kcal</span>`:"")+(r.calibrated?` · ${T("upraveno podle tvých oprav")}`:"")+(r.verifying?` · ${T("ověřuji v databázi…")}`:r.verified?` · ${T("ověřeno v databázi")}: <span translate="no">${r.verified}</span> ${T("z")} <span translate="no">${r.items.length}</span>`:"")}
-async function runAI(hint){const d=S.det;d.dirty=false;d.busy=true;d.needMore="";d.err=null;show("#dErr",false);renderMore();$("#dSt").innerHTML='<span class="spin"></span>Analyzuji fotku…';$("#dDone").disabled=true;$("#dPhoto").classList.add("scan");
+async function runAI(hint){const d=S.det;d.had=d.items.length>0;d.dirty=false;d.busy=true;d.needMore="";d.err=null;show("#dErr",false);renderMore();$("#dSt").innerHTML='<span class="spin"></span>Analyzuji fotku…';$("#dDone").disabled=true;$("#dPhoto").classList.add("scan");
  try{const fd=new FormData();fd.append("photo",await((d.sp&&d.sp.f===d.photo)?d.sp.p:shrink(d.photo)));for(const f of d.extra||[])fd.append("extra",await shrink(f));fd.append("lang",LANG);const h=[hint,$("#preHint").value.trim()].filter(Boolean).join("; ");if(h)fd.append("hint",h);$("#preHint").value="";
-  const {job}=await api("/api/analyze",{method:"POST",body:fd});await poll(job,d)}catch(e){d.busy=false;$("#dPhoto").classList.remove("scan");if(!["noprov","401","gate"].includes(e.message))showErr(d,e.message==="offline"?"net":e.message);renderDet()}}
+  const {job}=await api("/api/analyze",{method:"POST",body:fd});await poll(job,d)}catch(e){d.busy=false;$("#dPhoto").classList.remove("scan");if(e.message==="noprov"&&S.det===d)$("#dSt").textContent="";if(!["noprov","401","gate"].includes(e.message))showErr(d,e.message==="offline"?"net":e.message);renderDet()}}
 async function poll(job,d){let since=0,v=-1;const end=Date.now()+240000;
  while(Date.now()<end){const t0=Date.now(),j=await api("/api/job/"+job+"?since="+since+"&wait=1");if(S.det!==d)return;
   const moved=j.v>since;since=Math.max(since,j.v);

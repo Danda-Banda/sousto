@@ -294,6 +294,18 @@ async def main():
         await page.evaluate("closeDet()"); await page.wait_for_timeout(700)
         ANALYZE[0] = "ok"
 
+        # a failed repeated analysis keeps the old items and must not say the meal was not recognised
+        for items, want in (([ITEM], "Nová analýza se nepovedla"), ([], "AI jídlo nepoznala")):
+            ANALYZE[0] = "slowfail"
+            await page.evaluate("const f=new File([new Uint8Array(10)],'a.jpg',{type:'image/jpeg'});openDet({id:null,ts:'12:00',photo:f,photoUrl:URL.createObjectURL(f),items:%s,name:'',nameEdited:false,health:0,note:'',mult:1});void runAI('')" % json.dumps(items)); await page.wait_for_timeout(1500)
+            got = await page.evaluate("[S.det.err.t,S.det.err.b,S.det.items.length]")
+            t("opakovaná analýza, položek %d: nadpis %s" % (len(items), want), got[0] == want and got[2] == len(items) and (not items or got[1] == "Zůstává předchozí výsledek. Můžeš to zkusit znovu."), got)
+            await page.evaluate("closeDet()"); await page.wait_for_timeout(700)
+        ANALYZE[0] = "ok"
+        for lang in ("en", "sk", "de", "pl"):
+            d = json.load(open(os.path.join(STATIC, "i18n", lang + ".json"), encoding="utf-8"))["dict"]
+            t("%s: nové texty chyby jsou přeložené" % lang, all(d.get(k) for k in ("Nová analýza se nepovedla", "Zůstává předchozí výsledek. Můžeš to zkusit znovu.")))
+
         # health score outside 0 to 10 (old or foreign data) is never shown
         for raw, want in ((-3, "–"), (14, "10/10"), (7, "7/10")):
             await page.evaluate(det().replace("health:0", "health:%d" % raw)); await page.wait_for_timeout(200)
