@@ -115,7 +115,7 @@ label{display:block;font-size:var(--fs-13);color:var(--text-2);margin:10px 4px 5
 .chipb{max-width:100%;overflow-wrap:anywhere;padding:7px 11px;border-radius:var(--r-pill);background:var(--bg);font-size:var(--fs-13);font-weight:600}
 .chips{display:flex;gap:10px 8px;flex-wrap:wrap;margin:10px 0}.chips button{padding:8px 13px;border-radius:var(--r-pill);background:var(--surface);font-size:var(--fs-13);font-weight:600;box-shadow:inset 0 0 0 1.5px var(--line)}.chips button.on{background:var(--ink);color:var(--ink-t)}
 /* okna (sheets) */
-#addMenu,#srch,#qk,#kw,#wk,#cp,#pl,#dv,#txt,#favs,#nut,#nall,#cal,#tp,#prov,#tf,#pw,#gp,#cr,#lg,#ab{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center;z-index:8}
+#addMenu,#srch,#qk,#kw,#wk,#cp,#pl,#txt,#favs,#nut,#nall,#cal,#tp,#prov,#pw,#gp,#cr,#lg,#ab{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center;z-index:8}
 #dlg{position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;z-index:35;animation:fade var(--dur-fast)}
 .dlgc{background:var(--surface);border-radius:var(--r-l);padding:22px;width:calc(100% - 32px);max-width:360px;animation:pop2 var(--dur-enter) var(--ease-out)}
 .panel{background:var(--bg);width:100%;max-width:520px;border-radius:var(--r-xl) var(--r-xl) 0 0;padding:14px 16px 28px;box-shadow:0 60px 0 0 var(--bg);touch-action:pan-y;overscroll-behavior:contain;will-change:transform}
@@ -142,10 +142,7 @@ body.loading :is(#remLbl .sub,.mc .ms,#wGoal){visibility:hidden}
 .star{font-size:var(--fs-28);color:var(--text-2);width:44px;height:44px;flex:none;display:flex;align-items:center;justify-content:center}.star.on{color:var(--carb);animation:pop2 var(--dur-enter)}.star.on svg{fill:currentColor}
 .tpc{display:flex;gap:12px;margin:12px 0}.tpl{flex:1;height:220px;overflow-y:auto;background:var(--surface);border-radius:var(--r-m);padding:8px;scroll-snap-type:y proximity}
 .ti{display:block;width:100%;height:44px;border-radius:var(--r-s);font-weight:600;font-size:var(--fs-16);scroll-snap-align:center}.ti.sel{background:var(--ink);color:var(--ink-t)}
-#nut .panel,#nall .panel,#prov .panel,#tf .panel,#pw .panel,#gp .panel,#cr .panel,#lg .panel,#ab .panel{max-height:90vh;max-height:90dvh;overflow:auto}
-.tfrow{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}
-.tfkey{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-s);padding:14px;margin:8px 0;font:600 var(--fs-16)/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.06em;overflow-wrap:anywhere;user-select:all}
-.tfcodes{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));gap:8px;margin:10px 0}.tfcodes span{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-xs);padding:10px;text-align:center;font:600 var(--fs-15) ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;user-select:all}
+#nut .panel,#nall .panel,#prov .panel,#pw .panel,#gp .panel,#cr .panel,#lg .panel,#ab .panel{max-height:90vh;max-height:90dvh;overflow:auto}
 .nbig{display:flex;align-items:baseline;gap:8px;margin:14px 0 10px}.nbig b{font-size:var(--fs-40);letter-spacing:-.03em;font-variant-numeric:tabular-nums}.nrest{margin-top:10px;font-weight:600}
 .nt{margin-bottom:12px}.wk{display:flex;gap:8px;align-items:flex-end;height:104px}.wk div{flex:1;text-align:center;font-size:var(--fs-12);color:var(--text-2);display:flex;flex-direction:column;justify-content:flex-end;gap:5px}
 .wk i{display:block;border-radius:var(--r-xs);min-height:3px;animation:grow var(--dur-fill) var(--ease-out) both;transform-origin:bottom}
@@ -243,8 +240,6 @@ body.loading :is(#remLbl .sub,.mc .ms,#wGoal){visibility:hidden}
   <div class="card"><b>Přihlášení a zabezpečení</b>
    <div class="row" style="margin-top:12px"><span id="pwLbl">Heslo</span><button class="btn ghost sm" id="pwBtn">Změnit</button></div>
    <div class="row hidden" id="gRow" style="margin-top:10px"><span>Google <span class="muted" id="gMail" style="font-weight:400;overflow-wrap:anywhere"></span></span><button class="btn ghost sm" id="gLink">Propojit</button></div>
-   <div style="display:none"><div class="row" style="margin-top:10px"><span>Dvoufázové ověření</span><button class="btn ghost sm" id="tfBtn">Zapnout</button></div><p class="muted" id="tfNote" style="margin:8px 0 0"></p>
-   <div class="row" style="margin-top:10px"><span>Přihlášená zařízení</span><button class="btn ghost sm" id="dvBtn">Spravovat</button></div></div>
      </div>
   <h2>Nastavení</h2>
   <div class="card set">
@@ -322,36 +317,9 @@ body.loading :is(#remLbl .sub,.mc .ms,#wGoal){visibility:hidden}
  <label for="pvTime">Časový limit (s)</label><input id="pvTime" inputmode="numeric" style="background:var(--surface)">
  <p class="muted" id="pvErr" style="color:var(--protein-t);min-height:1.2em;margin:8px 4px 0"></p>
  <button class="btn" id="pvSave" style="margin-top:6px">Uložit</button></div></div>
-<div id="tf" class="hidden"><div class="panel"><div class="grab"></div>
- <b id="tfTitle" class="pt">Dvoufázové ověření</b>
- <div id="tfA">
-  <p class="muted" style="margin:0 4px">1. V ověřovací aplikaci (Google Authenticator, Aegis, Microsoft Authenticator) přidej účet ručně pomocí tohoto klíče.</p>
-  <div class="tfkey" id="tfKey"></div>
-  <div class="tfrow" style="margin-top:0"><button class="btn ghost sm" id="tfCopy">Zkopírovat klíč</button><button class="btn ghost sm" id="tfOpen">Otevřít v aplikaci</button></div>
-  <p class="muted" style="margin:14px 4px 0">2. Opiš 6místný kód, který aplikace ukazuje.</p>
-  <label for="tfCode">Kód z aplikace</label><input id="tfCode" inputmode="numeric" autocomplete="one-time-code" style="background:var(--surface)">
-  <div id="tfPwBox"><label for="tfPwA">Heslo</label><input id="tfPwA" type="password" autocomplete="current-password" style="background:var(--surface)"></div>
-  <div id="tfGBox" class="hidden"><p class="muted" style="margin:10px 4px 6px">Potvrď to přihlášením přes Google.</p><div id="tfGBtn" style="display:flex;justify-content:center;min-height:44px"></div></div>
-  <p class="muted" id="tfErr" role="alert" style="color:var(--protein-t);min-height:1.2em;margin:8px 4px 0"></p>
-  <button class="btn" id="tfOn" style="margin-top:6px">Zapnout</button>
- </div>
- <div id="tfB" class="hidden">
-  <p class="muted" style="margin:0 4px">Ulož si těchto 8 záložních kódů na bezpečné místo, třeba do správce hesel. Každý jde použít jednou, když ztratíš telefon. Znovu se nezobrazí.</p>
-  <div class="tfcodes" id="tfCodes"></div>
-  <div class="tfrow"><button class="btn ghost sm" id="tfCopyC">Zkopírovat kódy</button><button class="btn sm" id="tfDone">Hotovo</button></div>
- </div>
- <div id="tfC" class="hidden">
-  <p class="muted" style="margin:0 4px">Pro vypnutí zadej heslo a kód z aplikace nebo záložní kód.</p>
-  <label for="tfPw">Heslo</label><input id="tfPw" type="password" autocomplete="current-password" style="background:var(--surface)">
-  <label for="tfCode2">Kód</label><input id="tfCode2" autocomplete="one-time-code" autocapitalize="none" style="background:var(--surface)">
-  <p class="muted" id="tfErr2" role="alert" style="color:var(--protein-t);min-height:1.2em;margin:8px 4px 0"></p>
-  <button class="btn" id="tfOff" style="margin-top:6px">Vypnout</button>
- </div>
-</div></div>
 <div id="pw" class="hidden"><div class="panel"><div class="grab"></div>
  <b id="pwTitle" class="pt">Změnit heslo</b>
  <div id="pwOldBox"><label for="pwO">Současné heslo</label><input id="pwO" type="password" autocomplete="current-password" style="background:var(--surface)"></div>
- <div id="pwCodeBox" class="hidden"><label for="pwC">Kód z ověřovací aplikace</label><input id="pwC" autocomplete="one-time-code" autocapitalize="none" style="background:var(--surface)"></div>
  <label for="pwN">Nové heslo (aspoň 8 znaků)</label><input id="pwN" type="password" autocomplete="new-password" style="background:var(--surface)">
  <label for="pwN2">Nové heslo znovu</label><input id="pwN2" type="password" autocomplete="new-password" style="background:var(--surface)">
  <p class="muted" id="pwErr" role="alert" style="color:var(--protein-t);min-height:1.2em;margin:8px 4px 0"></p>
@@ -364,12 +332,6 @@ body.loading :is(#remLbl .sub,.mc .ms,#wGoal){visibility:hidden}
  <label for="gpPw" style="margin-top:10px">Heslo</label><input id="gpPw" type="password" autocomplete="current-password" style="background:var(--surface)">
  <div id="gpBtn" style="display:flex;justify-content:center;min-height:44px;margin:14px 0"></div>
  <p class="muted" id="gpErr" role="alert" style="color:var(--protein-t);min-height:1.2em;margin:0 4px"></p>
-</div></div>
-<div id="dv" class="hidden"><div class="panel" style="max-height:80vh;max-height:80dvh;overflow:auto"><div class="grab"></div>
- <b class="pt">Přihlášená zařízení</b>
- <p class="muted" style="margin:6px 4px 4px">Tady vidíš, kde jsi přihlášený. Zařízení, které nepoznáváš, odhlas.</p>
- <div id="dvList"></div>
- <button class="btn ghost" id="dvOthers" style="margin-top:14px">Odhlásit ostatní</button>
 </div></div>
 <div id="cr" class="hidden"><div class="panel" style="max-height:80vh;max-height:80dvh;overflow:auto"><div class="grab"></div><b class="pt">Naučené porce</b><p class="muted" style="margin:4px 4px 12px">Když při ukládání jídla upravíš gramy, aplikace si to zapamatuje. Po druhé podobné úpravě ti příště nabídne tvoje porce.</p><div id="crl"></div><button class="btn ghost sm hidden" id="crAll" style="margin-top:12px">Smazat vše</button></div></div>
 <div id="ab" class="hidden"><div class="panel" style="max-height:80vh;max-height:80dvh;overflow:auto"><div class="grab"></div><b class="pt">O aplikaci</b><div class="ab"><b translate="no">Sousto</b><p class="muted">Verze 56</p><p class="muted" style="color:var(--text)">Osobní počítadlo kalorií a živin z fotky jídla. Odhad je orientační a nenahrazuje radu lékaře ani dietologa.</p></div><div class="abh">Zdroje dat</div><div class="ab"><b translate="no">USDA FoodData Central</b><p class="muted">Živiny na 100 g pro obecné potraviny. Volné dílo (CC0).</p><a href="https://fdc.nal.usda.gov" target="_blank" rel="noopener noreferrer" translate="no">fdc.nal.usda.gov</a></div><div class="ab"><b translate="no">Open Food Facts</b><p class="muted">Výrobky z čárových kódů a z hledání. Data pod licencí ODbL, obrázky pod CC BY-SA.</p><a href="https://openfoodfacts.org" target="_blank" rel="noopener noreferrer" translate="no">openfoodfacts.org</a></div><div class="abh">Výpočty</div><div class="ab"><b translate="no">Mifflin-St Jeor</b><p class="muted">Rovnice pro klidový výdej energie, ze které se počítají denní cíle. Jsou orientační.</p></div><div class="abh">Ikony</div><div class="ab"><b>Lucide a Feather</b><p class="muted">Ikony v aplikaci. Licence ISC a MIT.</p><a href="https://lucide.dev" target="_blank" rel="noopener noreferrer" translate="no">lucide.dev</a></div><div class="abh">Licence</div><div class="ab"><b translate="no">Sousto</b><p class="muted">Zdrojový kód je pod licencí MIT. Název, logo a ikony aplikace jsou z licence vyjmuty.</p></div><div class="ab"><b>Knihovny</b><p class="muted">FastAPI, uvicorn, openai, Pillow, cryptography a další. Úplný seznam licencí je v souboru THIRD_PARTY_NOTICES.md.</p></div><div class="abh">Soukromí</div><div class="ab"><p class="muted">Fotka se odešle jen AI poskytovatelům, které máš nastavené v Profilu. Hledání v databázi posílá dotaz do USDA a Open Food Facts. Deník je uložený jen na serveru s aplikací.</p></div></div></div>
@@ -411,7 +373,6 @@ body.loading :is(#remLbl .sub,.mc .ms,#wGoal){visibility:hidden}
  <h1 style="margin-bottom:10px"><svg class="logo" viewBox="-10 -30 700 138" role="img" aria-label="Sousto" style="height:30px"><path transform="translate(0 0)" d="M68 28C68 17 58 10 40 10C22 10 12 18 12 30C12 42 24 47 40 50C56 53 68 58 68 70C68 82 58 90 40 90C22 90 12 83 11 72" stroke="currentColor" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/><path transform="translate(108 0)" d="M10 50a40 40 0 1 0 80 0a40 40 0 1 0 -80 0" stroke="currentColor" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/><path transform="translate(236 0)" d="M10 10V50A40 40 0 0 0 90 50V10" stroke="#E5A500" style="stroke:var(--yolk)" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/><path transform="translate(364 0)" d="M68 28C68 17 58 10 40 10C22 10 12 18 12 30C12 42 24 47 40 50C56 53 68 58 68 70C68 82 58 90 40 90C22 90 12 83 11 72" stroke="currentColor" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/><path transform="translate(472 0)" d="M36 -12V66A24 24 0 0 0 60 90H66M10 10H66" stroke="currentColor" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/><path transform="translate(576 0)" d="M10 50a40 40 0 1 0 80 0a40 40 0 1 0 -80 0" stroke="currentColor" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/></svg></h1><p class="muted" style="margin:0 0 8px">Přihlas se, ať se jídla ukládají na všech zařízeních.</p>
  <label for="aName">Jméno</label><input id="aName" autocomplete="username" autocapitalize="none">
  <label for="aPass">Heslo (aspoň 8 znaků)</label><input id="aPass" type="password" autocomplete="current-password">
- <div id="aCodeBox" class="hidden"><label for="aCode">Kód z ověřovací aplikace</label><p class="why">Zadej 6 číslic, nebo záložní kód.</p><input id="aCode" inputmode="text" autocomplete="one-time-code" autocapitalize="none"></div>
  <p class="muted" id="aErr" style="color:var(--protein-t);min-height:1.2em"></p>
  <button class="btn" id="aLogin">Přihlásit se</button><button class="btn ghost" id="aReg" style="margin-top:10px">Vytvořit účet</button>
  <div id="gBox" class="hidden" style="margin-top:16px"><p class="muted" style="text-align:center;margin:0 0 10px">nebo</p><div id="gBtn" style="display:flex;justify-content:center;min-height:44px"></div></div>
@@ -422,7 +383,7 @@ body.loading :is(#remLbl .sub,.mc .ms,#wGoal){visibility:hidden}
 <div id="net" class="hidden" role="status">Nemáš připojení. Zobrazená data nemusí být aktuální.</div>
 <script>
 const $=s=>document.querySelector(s),$$=s=>document.querySelectorAll(s),R=Math.round,iso=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
-const SHEET_IDS=["addMenu","srch","txt","qk","kw","wk","cp","pl","favs","nut","nall","cal","tp","prov","tf","pw","gp","dv","cr","lg","ab"];
+const SHEET_IDS=["addMenu","srch","txt","qk","kw","wk","cp","pl","favs","nut","nall","cal","tp","prov","pw","gp","cr","lg","ab"];
 var Sheet={ready:false};
 const show=(id,on)=>{const k=id.slice(1);if(Sheet.ready&&SHEET_IDS.includes(k)){on?Sheet.open(k):Sheet.close(k)}else $(id).classList.toggle("hidden",!on)};
 // ---------- pohybový základ: pružina, rychlost, gumový okraj, inert ----------
@@ -987,7 +948,7 @@ async function saveCustom(k,v){const n=parseFloat(String(v).replace(",","."));tr
 $("#goalReset").onclick=async()=>{try{S.set=await api("/api/settings/reset",{method:"POST"});renderHome();paintWater();goalsUI();toast("Uloženo",{type:"ok"})}catch(e){}};
 function segSet(key,v){$$(`.seg[data-key=${key}] button`).forEach(b=>b.classList.toggle("on",b.dataset.v===v))}
 function loadProfile(){const n=LS("name",""),N=n.charAt(0).toUpperCase()+n.slice(1);$("#whoami").textContent=N;$("#av").textContent=N.charAt(0);
- $("#lgBtn").textContent=LNAME[LANG];segSet("theme",THEME());$("#sGlass").value=S.set.glass;$("#sPlate").value=S.set.plate||"";$("#sGroups").checked=LS("grp","0")==="1";$("#sPlusCam").checked=LS("plusCam","0")==="1";$$(".seg[data-second] button").forEach(b=>b.classList.toggle("on",b.dataset.v===(S.set.second||"always")));$("#sCalib").checked=!!S.set.calib;loadShift();$("#sAnim").checked=LS("anim","1")!=="0";$("#sVib").checked=LS("vib","1")!=="0";$("#sStreak").checked=LS("streak","1")!=="0";$("#sHealth").checked=LS("health","0")==="1";goalsUI();loadProv().catch(()=>{});tfLoad();accLoad();bkLoad()}
+ $("#lgBtn").textContent=LNAME[LANG];segSet("theme",THEME());$("#sGlass").value=S.set.glass;$("#sPlate").value=S.set.plate||"";$("#sGroups").checked=LS("grp","0")==="1";$("#sPlusCam").checked=LS("plusCam","0")==="1";$$(".seg[data-second] button").forEach(b=>b.classList.toggle("on",b.dataset.v===(S.set.second||"always")));$("#sCalib").checked=!!S.set.calib;loadShift();$("#sAnim").checked=LS("anim","1")!=="0";$("#sVib").checked=LS("vib","1")!=="0";$("#sStreak").checked=LS("streak","1")!=="0";$("#sHealth").checked=LS("health","0")==="1";goalsUI();loadProv().catch(()=>{});accLoad();bkLoad()}
 $$(".seg[data-key]").forEach(sg=>sg.onclick=e=>{const b=e.target.closest("button");if(!b)return;segSet(sg.dataset.key,b.dataset.v);
  localStorage.setItem("theme",b.dataset.v);applyTheme()});
 $("#sStreak").onchange=e=>{localStorage.setItem("streak",e.target.checked?"1":"0");document.documentElement.classList.toggle("nostreak",!e.target.checked)};
@@ -1013,26 +974,10 @@ $("#restoreFile").onchange=async e=>{const f=e.target.files[0];e.target.value=""
   const r=await api("/api/import",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(part)});T.meals+=r.meals;T.duplicates+=r.duplicates;T.invalid+=r.invalid;i+=CH;bt.textContent=Math.min(100,Math.round(i/Math.max(1,ms.length)*100))+" %"}while(i<ms.length);
   toast(`Záloha obnovena. Přidáno jídel: ${T.meals}, duplicit přeskočeno: ${T.duplicates}, neplatných: ${T.invalid}.`,{type:"ok"});setTimeout(()=>location.reload(),1800)}catch(x){}finally{bt.disabled=false;bt.textContent=lab}};
 $("#export").onclick=async()=>{const r=await fetch("/api/export",{headers:{"X-Token":token}});if(!r.ok){toast("Export se nepovedl. Zkus to znovu.",{type:"err"});return}const a=document.createElement("a");const fn=/filename="?([^";]+)"?/.exec(r.headers.get("content-disposition")||"");a.href=URL.createObjectURL(await r.blob());a.download=fn?fn[1]:"jidla.csv";a.click()};
-// ---------- dvoufázové ověření ----------
-const TF={on:false,rec:0,uri:"",secret:"",codes:[]};
-async function tfPost(p,b){const o=J("POST",b);o.headers["X-Token"]=token;let r;try{r=await fetch(p,o)}catch(e){throw new Error("Server neodpovídá. Zkontroluj, jestli běží počítač s aplikací.")}
+// ---------- požadavky kolem hesla a Googlu (vlastní hlášky chyb) ----------
+async function authPost(p,b){const o=J("POST",b);o.headers["X-Token"]=token;let r;try{r=await fetch(p,o)}catch(e){throw new Error("Server neodpovídá. Zkontroluj, jestli běží počítač s aplikací.")}
  const d=await r.json().catch(()=>({}));if(r.status===401){showAuth();throw new Error("Přihlášení vypršelo. Přihlas se znovu.")}
  if(!r.ok)throw new Error(typeof d.detail==="string"?d.detail:"Chyba požadavku");return d}
-const tfView=v=>["A","B","C"].forEach(k=>show("#tf"+k,k===v));
-function tfPaint(){$("#tfBtn").textContent=TF.on?"Vypnout":"Zapnout";$("#tfNote").textContent=TF.on?`Zapnuto. Záložních kódů zbývá ${TF.rec}.`:"Vypnuto. Kód z ověřovací aplikace ochrání účet, i když někdo zná heslo."}
-async function tfLoad(){try{const d=await api("/api/2fa");TF.on=d.on;TF.rec=d.recovery;tfPaint()}catch(e){}}
-const tfCopy=async(t,ok)=>{try{await navigator.clipboard.writeText(t);toast(ok,{type:"ok"})}catch(e){toast("Kopírování se nepovedlo. Označ text a zkopíruj ho ručně.",{type:"err"})}};
-$("#tfBtn").onclick=async()=>{
- if(TF.on){$("#tfPw").value="";$("#tfCode2").value="";$("#tfErr2").textContent="";tfView("C");show("#tf",true);return}
- try{const d=await api("/api/2fa/setup",{method:"POST"});TF.secret=d.secret;TF.uri=d.uri;$("#tfKey").textContent=d.secret.replace(/(.{4})/g,"$1 ").trim();$("#tfCode").value="";$("#tfPwA").value="";$("#tfErr").textContent="";show("#tfPwBox",ACC.has_password);show("#tfOn",ACC.has_password);show("#tfGBox",!ACC.has_password);if(!ACC.has_password)gsiButton($("#tfGBtn"),"reauth",c=>tfEnable(c));tfView("A");show("#tf",true)}catch(e){}};
-$("#tfCopy").onclick=()=>tfCopy(TF.secret,"Klíč zkopírován");
-$("#tfOpen").onclick=()=>{location.href=TF.uri};
-$("#tfOn").onclick=()=>tfEnable("");
-async function tfEnable(cred){$("#tfErr").textContent="";if(ACC.has_password&&!$("#tfPwA").value){$("#tfErr").textContent="Zadej heslo.";return}try{const d=await tfPost("/api/2fa/enable",{code:$("#tfCode").value,password:$("#tfPwA").value,credential:cred||""});$("#tfPwA").value="";TF.on=true;TF.rec=d.codes.length;TF.codes=d.codes;TF.secret="";TF.uri="";$("#tfKey").textContent="";$("#tfCodes").innerHTML=d.codes.map(c=>`<span>${c}</span>`).join("");tfView("B");tfPaint()}catch(e){$("#tfErr").textContent=e.message;if(!ACC.has_password)gsiButton($("#tfGBtn"),"reauth",c=>tfEnable(c))}}
-$("#tfCopyC").onclick=()=>tfCopy(TF.codes.join("\n"),"Kódy zkopírovány");
-$("#tfDone").onclick=()=>{TF.codes=[];$("#tfCodes").innerHTML="";show("#tf",false)};
-$("#tfOff").onclick=async()=>{$("#tfErr2").textContent="";try{await tfPost("/api/2fa/disable",{password:$("#tfPw").value,code:$("#tfCode2").value});TF.on=false;TF.rec=0;$("#tfPw").value="";$("#tfCode2").value="";show("#tf",false);tfPaint();toast("Dvoufázové ověření vypnuto",{type:"ok"})}catch(e){$("#tfErr2").textContent=e.message}};
-$("#tf").onclick=e=>{if(e.target.id==="tf")show("#tf",false)};
 // ---------- výběr jazyka ----------
 $$("#aLang button").forEach(b=>{b.classList.toggle("on",b.dataset.l===LANG);b.onclick=()=>{localStorage.setItem("lang",b.dataset.l);location.reload()}});
 function lgList(){$("#lgl").innerHTML=LANGS.map(c=>`<div class="sr" data-l="${c}" role="button" tabindex="0" translate="no"><div><div class="nm">${LNAME[c]}</div></div>${c===LANG?ic("check",20):""}</div>`).join("");
@@ -1053,7 +998,7 @@ async function googleLogin(cred){
  $("#aErr").textContent="";const r=await fetch("/api/auth/google",J("POST",{credential:cred}));const d=await r.json().catch(()=>({}));
  if(r.status===403&&d.detail==="gate"){location.reload();return}
  if(!r.ok){$("#aErr").textContent=typeof d.detail==="string"?d.detail:"Něco se nepovedlo";gsiButton($("#gBtn"),"login",googleLogin);return}
- token=d.token;localStorage.setItem("token",token);localStorage.setItem("name",d.name);$("#aPass").value="";$("#aCode").value="";show("#aCodeBox",false);show("#auth",false);init()}
+ token=d.token;localStorage.setItem("token",token);localStorage.setItem("name",d.name);$("#aPass").value="";show("#auth",false);init()}
 function accPaint(){
  $("#pwLbl").textContent=ACC.has_password?"Heslo":"Heslo (zatím nenastaveno)";$("#pwBtn").textContent=ACC.has_password?"Změnit":"Nastavit";
  show("#gRow",!!ACC.google.configured);$("#gMail").textContent=ACC.google.linked&&ACC.google.email?ACC.google.email:"";$("#gLink").textContent=ACC.google.linked?"Odpojit":"Propojit"}
@@ -1061,48 +1006,38 @@ async function bkLoad(){try{const d=await api("/api/backup/status"),n=$("#bkNote
  n.classList.toggle("warn",age===null||age>7);
  if(age===null)n.textContent="Na serveru zatím není žádná záloha. Spusť tools/backup.py.";
  else{n.innerHTML=`<span>Poslední záloha</span> <span translate="no">${esc(new Date(d.last*1000).toLocaleDateString())}</span>`+(age>7?` · <span>Je stará, spusť zálohu znovu.</span>`:"")}}catch(e){}}
-async function dvLoad(){try{const d=await api("/api/sessions"),box=$("#dvList");box.innerHTML="";
- d.sessions.forEach(x=>{const r=document.createElement("div");r.className="dv row";r.style.marginTop="12px";
-  const when=new Date(x.last_seen*1000).toLocaleString(undefined,{day:"numeric",month:"numeric",hour:"2-digit",minute:"2-digit"});
-  r.innerHTML=`<span><b translate="no">${esc(x.label)}</b>${x.current?' <span class="badge">Toto zařízení</span>':""}<br><span class="muted"><span>Naposledy aktivní</span> <span translate="no">${esc(when)}</span></span></span>`;
-  if(!x.current){const b=document.createElement("button");b.className="btn ghost sm";b.textContent="Odhlásit";b.onclick=async()=>{b.disabled=true;try{await api("/api/sessions/"+x.id,{method:"DELETE"});toast("Zařízení odhlášeno",{type:"ok"});dvLoad()}catch(e){b.disabled=false}};r.appendChild(b)}
-  box.appendChild(r)});
- show("#dvOthers",d.sessions.some(x=>!x.current))}catch(e){}}
-$("#dvBtn").onclick=()=>{show("#dv",true);dvLoad()};
-$("#dvOthers").onclick=async()=>{if(!await dlg({title:"Odhlásit všechna ostatní zařízení?",text:"Na nich se bude muset znovu přihlásit.",ok:"Odhlásit"}))return;try{await api("/api/sessions/revoke_others",{method:"POST"});toast("Ostatní zařízení odhlášena",{type:"ok"});dvLoad()}catch(e){}};
 async function accLoad(){try{const d=await api("/api/account");ACC.has_password=d.has_password;ACC.google=d.google;accPaint()}catch(e){}}
 function pwFieldsOk(){const n=$("#pwN").value;return n.length>=8&&n===$("#pwN2").value}
-function pwDone(){["#pwO","#pwC","#pwN","#pwN2"].forEach(i=>$(i).value="");show("#pw",false);toast("Heslo změněno",{type:"ok"});accLoad()}
+function pwDone(){["#pwO","#pwN","#pwN2"].forEach(i=>$(i).value="");show("#pw",false);toast("Heslo změněno",{type:"ok"});accLoad()}
 function pwGoogleToggle(){const on=ACC.google.linked&&pwFieldsOk();const was=!$("#pwG").classList.contains("hidden");show("#pwG",on);if(on&&!was)gsiButton($("#pwGBtn"),"reauth",pwGoogle)}
 async function pwGoogle(cred){
  $("#pwErr").textContent="";
- try{await tfPost("/api/auth/password",{credential:cred,new:$("#pwN").value});pwDone()}catch(e){$("#pwErr").textContent=e.message;gsiButton($("#pwGBtn"),"reauth",pwGoogle)}}
+ try{await authPost("/api/auth/password",{credential:cred,new:$("#pwN").value});pwDone()}catch(e){$("#pwErr").textContent=e.message;gsiButton($("#pwGBtn"),"reauth",pwGoogle)}}
 $("#pwBtn").onclick=()=>{
- ["#pwO","#pwC","#pwN","#pwN2"].forEach(i=>$(i).value="");$("#pwErr").textContent="";show("#pwG",false);
- show("#pwOldBox",ACC.has_password);show("#pwCodeBox",ACC.has_password&&TF.on);show("#pwSave",ACC.has_password);
+ ["#pwO","#pwN","#pwN2"].forEach(i=>$(i).value="");$("#pwErr").textContent="";show("#pwG",false);
+ show("#pwOldBox",ACC.has_password);show("#pwSave",ACC.has_password);
  $("#pwTitle").textContent=ACC.has_password?"Změnit heslo":"Nastavit heslo";
  $("#pwGT").textContent=ACC.has_password?"Nepamatuješ si současné heslo? Potvrď změnu přes Google.":"Potvrď nastavení hesla přes Google.";
  show("#pw",true)};
 ["#pwN","#pwN2"].forEach(i=>$(i).oninput=pwGoogleToggle);
 $("#pwSave").onclick=async()=>{
  $("#pwErr").textContent="";if($("#pwN").value!==$("#pwN2").value){$("#pwErr").textContent="Nová hesla se neshodují.";return}
- try{await tfPost("/api/auth/password",{old:$("#pwO").value,new:$("#pwN").value,code:$("#pwC").value});pwDone()}catch(e){$("#pwErr").textContent=e.message}};
+ try{await authPost("/api/auth/password",{old:$("#pwO").value,new:$("#pwN").value});pwDone()}catch(e){$("#pwErr").textContent=e.message}};
 async function gpCred(cred){
  $("#gpErr").textContent="";
  if(!$("#gpPw").value){$("#gpErr").textContent="Zadej heslo.";gsiButton($("#gpBtn"),"link",gpCred);return}
- try{const d=await tfPost("/api/auth/google/link",{credential:cred,password:$("#gpPw").value});$("#gpPw").value="";show("#gp",false);toast("Google propojen",{type:"ok"});accLoad()}catch(e){$("#gpErr").textContent=e.message;gsiButton($("#gpBtn"),"link",gpCred)}}
+ try{const d=await authPost("/api/auth/google/link",{credential:cred,password:$("#gpPw").value});$("#gpPw").value="";show("#gp",false);toast("Google propojen",{type:"ok"});accLoad()}catch(e){$("#gpErr").textContent=e.message;gsiButton($("#gpBtn"),"link",gpCred)}}
 $("#gLink").onclick=async()=>{
  if(ACC.google.linked){if(!await dlg({title:"Odpojit Google?",text:"Přihlašovat se budeš jen heslem.",ok:"Odpojit"}))return;try{await api("/api/auth/google/unlink",{method:"POST"});toast("Google odpojen",{type:"ok"});accLoad()}catch(e){}return}
  $("#gpErr").textContent="";$("#gpPw").value="";show("#gp",true);gsiButton($("#gpBtn"),"link",gpCred)};
 $("#aForgot").onclick=()=>dlg({title:"Zapomenuté heslo",text:GCID?"Pokud máš účet propojený s Googlem, přihlas se tlačítkem Google, v Profilu zvol Heslo → Změnit a potvrď přes Google. Jinak na počítači se serverem spusť: python tools/reset_password.py jmeno":"Na počítači se serverem spusť: python tools/reset_password.py jmeno",ok:"Rozumím",noCancel:true});
 // ---------- přihlášení ----------
 function showAuth(){show("#auth",true);if(GCID){show("#gBox",true);gsiButton($("#gBtn"),"login",googleLogin)}else show("#gBox",false)}
-async function auth(kind){$("#aErr").textContent="";const r=await fetch("/api/auth/"+kind,J("POST",{name:$("#aName").value,password:$("#aPass").value,code:$("#aCode").value}));const d=await r.json().catch(()=>({}));
+async function auth(kind){$("#aErr").textContent="";const r=await fetch("/api/auth/"+kind,J("POST",{name:$("#aName").value,password:$("#aPass").value}));const d=await r.json().catch(()=>({}));
  if(r.status===403&&d.detail==="gate"){location.reload();return}
  if(!r.ok){$("#aErr").textContent=typeof d.detail==="string"?d.detail:"Něco se nepovedlo";return}
- if(d.need_2fa){show("#aCodeBox",true);$("#aCode").focus();$("#aErr").textContent="Zadej kód z ověřovací aplikace.";return}
- token=d.token;localStorage.setItem("token",token);localStorage.setItem("name",d.name);$("#aPass").value="";$("#aCode").value="";show("#aCodeBox",false);show("#auth",false);init()}
-$("#aLogin").onclick=()=>auth("login");$("#aReg").onclick=()=>auth("register");$("#aPass").onkeydown=e=>{if(e.key==="Enter")auth("login")};$("#aCode").onkeydown=e=>{if(e.key==="Enter")auth("login")};
+ token=d.token;localStorage.setItem("token",token);localStorage.setItem("name",d.name);$("#aPass").value="";show("#auth",false);init()}
+$("#aLogin").onclick=()=>auth("login");$("#aReg").onclick=()=>auth("register");$("#aPass").onkeydown=e=>{if(e.key==="Enter")auth("login")};
 const dayCheck=()=>{if(token&&S.today&&iso(new Date())!==S.today&&!document.hidden)loadDay()};
 document.addEventListener("visibilitychange",dayCheck);setInterval(dayCheck,60000);
 $("#logout").onclick=async()=>{try{await fetch("/api/auth/logout",{method:"POST",headers:{"X-Token":token}})}catch(e){}localStorage.removeItem("token");localStorage.removeItem("svSkip");location.reload()};

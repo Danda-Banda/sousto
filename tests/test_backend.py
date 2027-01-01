@@ -3,9 +3,9 @@ Testy backendu. Spuštění:  python tests/test_backend.py
 
 The project is copied to a temporary folder first, so your real data.db and .secret_key are never touched.
 Projekt se nejdřív zkopíruje do dočasné složky, skutečná data.db ani .secret_key se nemění.
-Covers: password hashing, TOTP (RFC 6238 vectors), recovery codes, access-gate cookie, SSRF guard for AI
+Covers: password hashing, access-gate cookie, SSRF guard for AI
 provider URLs, goal calculation and input validation, CSV injection, session limits, rate limits, and
-data isolation between users (IDOR), encryption of AI keys and 2FA secrets.
+data isolation between users (IDOR), encryption of AI keys.
 """
 import os, sys, shutil, tempfile, time, json, base64, sqlite3, math
 for _s in (sys.stdout, sys.stderr):
@@ -41,15 +41,7 @@ def attempt(f, *a, **k):
 # hesla
 s='abcd'*8; h=m.hash_pw('Tajne-heslo1',s); t('hash deterministický',h==m.hash_pw('Tajne-heslo1',s)); t('jiné heslo jiný hash',h!=m.hash_pw('tajne-heslo1',s)); t('iterace >=600k',m.PBKDF2_ITERS>=600000,m.PBKDF2_ITERS)
 t('sess_hash není token',m.sess_hash('x')!=('x') and len(m.sess_hash('x'))>=32)
-# TOTP RFC 6238 (SHA1, secret "12345678901234567890", čas 59 s -> 94287082; poslední 6 číslic 287082)
 import base64
-sec=base64.b32encode(b'12345678901234567890').decode()
-t('TOTP RFC6238 t=59',m.totp_at(sec,59//30)=='287082',m.totp_at(sec,59//30))
-t('TOTP RFC6238 t=1111111109',m.totp_at(sec,1111111109//30)=='081804',m.totp_at(sec,1111111109//30))
-now=int(time.time()//30); code=m.totp_at(sec,now)
-t('totp_check přijme platný',m.totp_check(sec,code,0)==now); t('totp replay odmítnut',m.totp_check(sec,code,now) is None)
-t('totp špatný kód',m.totp_check(sec,'000000' if code!='000000' else '111111',0) is None); t('totp neplatný formát',m.totp_check(sec,'12ab56',0) is None and m.totp_check(sec,'',0) is None and m.totp_check(sec,None,0) is None)
-t('totp mezera v kódu',m.totp_check(sec,code[:3]+' '+code[3:],0)==now)
 # gate cookie
 tok=m.gate_token(time.time()+100); t('gate ok',m.gate_ok(tok)); t('gate expirovaný',not m.gate_ok(m.gate_token(time.time()-5)))
 a,b=tok.rsplit('.',1); t('gate podvržený podpis',not m.gate_ok(a+'.'+('0'*len(b)))); t('gate prodloužená platnost',not m.gate_ok(str(int(a)+99999)+'.'+b)); t('gate smetí',not m.gate_ok('') and not m.gate_ok('x') and not m.gate_ok('a.b'))
@@ -152,12 +144,11 @@ m.change_password(m.PwChange(old='Heslo-Alice-1',new='Nove-Heslo-Alice-2'),Req()
 after=sqlite3.connect('data.db').execute('select count(*) from sessions where user_id=?',(ua,)).fetchone()[0]; t('změna hesla odhlásí ostatní',before>1 and after==1,(before,after))
 t('staré heslo už nefunguje',code(m.login,C(name='alice',password='Heslo-Alice-1'),Req('192.0.2.1'))==400); t('nové heslo funguje',code(m.login,C(name='alice',password='Nove-Heslo-Alice-2'),Req('192.0.2.2'))==200)
 t('změna hesla: špatné staré 400',code(m.change_password,m.PwChange(old='x',new='Dalsi-Heslo-33'),Req(),ua,ta)==400)
-# 2FA
-st=m.twofa_setup(Req(),ua); sec=st['secret']
-t('2FA enable špatný kód 400',code(m.twofa_enable,m.TotpIn(code='000000',password='Nove-Heslo-Alice-2'),Req(),ua,ta)==400)
-cur=int(time.time()//30); codes=m.twofa_enable(m.TotpIn(code=m.totp_at(sec,cur),password='Nove-Heslo-Alice-2'),Req(),ua,ta)['codes']; t('8 záložních kódů',len(codes)==8,len(codes))
-cur2=m.login(C(name='alice',password='Nove-Heslo-Alice-2'),Req('192.0.2.10')); t('2FA odebráno (v46): přihlášení kód nevyžaduje', bool(cur2.get('token')) and 'need_2fa' not in cur2, cur2)
-dbs=sqlite3.connect('data.db').execute('select totp_secret,totp_rec from users where id=?',(ua,)).fetchone(); t('TOTP tajemství šifrované, kódy jen hashe',sec not in dbs[0] and not any(c in dbs[1] for c in codes))
+# 2FA a správa zařízení jsou pryč; účet, který měl 2FA dřív zapnuté, se přihlásí jen heslem
+cx=sqlite3.connect('data.db'); cx.execute('update users set totp_on=1 where id=?',(ua,)); cx.commit(); cx.close()
+cur2=m.login(C(name='alice',password='Nove-Heslo-Alice-2'),Req('192.0.2.10')); t('2FA odebráno: staré zapnuté 2FA přihlášení neblokuje', bool(cur2.get('token')) and 'need_2fa' not in cur2, cur2)
+paths={r.path for r in m.app.routes} if hasattr(m.app,'routes') else set()
+t('2FA a zařízení: adresy API už nejsou', not any(x.startswith(('/api/2fa','/api/sessions')) for x in paths), sorted(x for x in paths if 'sess' in x or '2fa' in x))
 # export
 m.add_meal(M(name="=HYPERLINK(\"http://x\")",kcal=1,protein=1,carbs=1,fat=1),ua)
 r=m.export(ua); body=rbody(r)
@@ -223,16 +214,7 @@ t("google: nonce pro link vyžaduje přihlášení", code(m.google_nonce, Req(),
 
 # V-64: sensitive changes need a fresh proof of identity (password, or Google for an account without a password)
 rv = m.register(C(name="v64-vera", password="Heslo-Vera-1234"), Req("203.0.113.130")); uv = m.current_user(Req(), rv["token"])
-secv = m.twofa_setup(Req(), uv)["secret"]; cv_ = lambda: m.totp_at(secv, int(time.time() // 30))
-t("V-64 zapnutí 2FA bez hesla odmítnuto", code(m.twofa_enable, m.TotpIn(code=cv_()), Req(), uv, rv["token"]) == 400)
-t("V-64 zapnutí 2FA se špatným heslem odmítnuto", code(m.twofa_enable, m.TotpIn(code=cv_(), password="spatne-heslo-1"), Req(), uv, rv["token"]) == 400)
-t("V-64 2FA po odmítnutí pořád vypnuté", m.twofa_status(uv)["on"] is False)
-t("V-64 zapnutí 2FA se správným heslem projde", code(m.twofa_enable, m.TotpIn(code=cv_(), password="Heslo-Vera-1234"), Req(), uv, rv["token"]) == 200)
 rw = m.google_login(G_(credential=jwt(claims(nonce(), sub="9001", email="vlk@example.com"))), Req("192.0.2.130")); uw = m.current_user(Req(), rw["token"])
-secw = m.twofa_setup(Req(), uw)["secret"]; cw_ = lambda: m.totp_at(secw, int(time.time() // 30))
-t("V-64 účet bez hesla: zapnutí 2FA bez Googlu odmítnuto", code(m.twofa_enable, m.TotpIn(code=cw_()), Req(), uw, rw["token"]) == 400)
-t("V-64 účet bez hesla: cizí Google odmítnut", code(m.twofa_enable, m.TotpIn(code=cw_(), credential=jwt(claims(nonce("reauth", uw, rw["token"]), sub="9002", email="jiny@example.com"))), Req(), uw, rw["token"]) == 400)
-t("V-64 účet bez hesla: vlastní Google projde", code(m.twofa_enable, m.TotpIn(code=cw_(), credential=jwt(claims(nonce("reauth", uw, rw["token"]), sub="9001", email="vlk@example.com"))), Req(), uw, rw["token"]) == 200)
 rl = m.register(C(name="v64-linda", password="Heslo-Linda-123"), Req("203.0.113.131")); ul = m.current_user(Req(), rl["token"])
 gl_ = lambda sub, **k: G_(credential=jwt(claims(nonce("link", ul, rl["token"]), sub=sub, email=sub + "@example.com")), **k)
 t("V-64 propojení Googlu bez hesla odmítnuto", code(m.google_link, gl_("7001"), Req(), ul) == 400)
@@ -244,36 +226,8 @@ t("V-64 účet bez hesla: přepojení na jiný Google bez ověření odmítnuto"
 t("V-64 účet bez hesla: přepojení s ověřením původním Googlem projde", code(m.google_link, gw_("9003", reauth=jwt(claims(nonce("reauth", uw, rw["token"]), sub="9001", email="vlk@example.com"))), Req(), uw) == 200)
 
 
-# v22: seznam zařízení a odhlášení
-UA_WIN = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-UA_IPH = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
-def requa(ip, ua):
-    r = Req(ip); r.headers["user-agent"] = ua; return r
-rd = m.register(C(name="zarizeni", password="Heslo-Zarizeni-1"), requa("203.0.113.140", UA_WIN)); tdA = rd["token"]; udev = m.current_user(Req(), tdA)
-lst = m.sessions_list(udev, tdA)["sessions"]
-t("zařízení: po registraci jedno, označené jako toto", len(lst) == 1 and lst[0]["current"] is True and len(lst[0]["id"]) == 12, lst)
-t("zařízení: název z prohlížeče a systému", "Chrome" in lst[0]["label"] and "Windows" in lst[0]["label"], lst[0]["label"])
-tdB = m.login(C(name="zarizeni", password="Heslo-Zarizeni-1"), requa("203.0.113.141", UA_IPH))["token"]
-lst = m.sessions_list(udev, tdA)["sessions"]
-t("zařízení: po druhém přihlášení dvě, jen jedno je toto", len(lst) == 2 and sum(1 for x in lst if x["current"]) == 1, lst)
-idB = next(x["id"] for x in lst if not x["current"])
-t("zařízení: iPhone se pozná", any("iPhone" in x["label"] and "Safari" in x["label"] for x in lst), [x["label"] for x in lst])
-t("zařízení: id neprozrazuje celý otisk tokenu", all(len(x["id"]) == 12 and m.sess_hash(tdA) != x["id"] for x in lst))
-t("zařízení: poslední aktivita je nedávná", all(abs(x["last_seen"] - time.time()) < 60 for x in lst), lst)
-t("zařízení: neznámé id vrátí 404", code(m.session_revoke, "000000000000", Req(), udev, tdA) == 404)
-other_tok = m.register(C(name="zarizeni2", password="Heslo-Zarizeni-2"), Req("203.0.113.142"))["token"]; uother = m.current_user(Req(), other_tok)
-t("zařízení: cizí zařízení nejde odhlásit", code(m.session_revoke, idB, Req(), uother, other_tok) == 404 and code(m.current_user, Req(), tdB) == 200)
-t("zařízení: odhlášení jiného zařízení projde", code(m.session_revoke, idB, Req(), udev, tdA) == 200)
-t("zařízení: odhlášené zařízení už nejde použít", code(m.current_user, Req(), tdB) == 401)
-t("zařízení: vlastní zařízení pořád funguje", code(m.current_user, Req(), tdA) == 200)
-tdC = m.login(C(name="zarizeni", password="Heslo-Zarizeni-1"), requa("203.0.113.143", UA_IPH))["token"]
-tdD = m.login(C(name="zarizeni", password="Heslo-Zarizeni-1"), requa("203.0.113.144", UA_WIN))["token"]
-r_ = m.sessions_revoke_others(Req(), udev, tdA)
-t("zařízení: odhlásit ostatní vrátí počet", r_["revoked"] == 2, r_)
-t("zařízení: po odhlášení ostatních zbývá jen toto", code(m.current_user, Req(), tdC) == 401 and code(m.current_user, Req(), tdD) == 401 and code(m.current_user, Req(), tdA) == 200)
-t("zařízení: cizí účet odhlášením ostatních nedotčen", code(m.current_user, Req(), other_tok) == 200)
-idA = m.sessions_list(udev, tdA)["sessions"][0]["id"]
-t("zařízení: odhlášení tohoto zařízení projde", code(m.session_revoke, idA, Req(), udev, tdA) == 200 and code(m.current_user, Req(), tdA) == 401)
+udev = m.current_user(Req(), m.register(C(name="zarizeni", password="Heslo-Zarizeni-1"), Req("203.0.113.140"))["token"])
+uother = m.current_user(Req(), m.register(C(name="zarizeni2", password="Heslo-Zarizeni-2"), Req("203.0.113.142"))["token"])
 
 
 # v22: stav zálohy na serveru
@@ -328,7 +282,7 @@ raw = rbody(m.export_full(1, ua)); bk = json.loads(raw)
 pwhash = cnt("select pw from users where id=?", ua)
 t("export: formát", bk["app"] == "sousto" and bk["format"] == 1 and len(bk["meals"]) >= 2 and bk["water"] and bk["recipes"] and bk["corrections"])
 t("export: obsahuje náhled a položky", any(x["thumb"] == THUMB and x["items"] and x["items"][0]["name"] == "Ovesné vločky" for x in bk["meals"]))
-t("export: žádná tajemství", pwhash not in raw and "SECRET-KEY-123" not in raw and "api_key" not in raw and "totp" not in raw and sec not in raw and "token" not in raw)
+t("export: žádná tajemství", pwhash not in raw and "SECRET-KEY-123" not in raw and "api_key" not in raw and "totp" not in raw and "token" not in raw)
 t("export: jen vlastní data", "HACK" not in raw and not any("Bobovo" in x["name"] for x in bk["meals"]))
 t("export: photos=0 vynechá náhledy", all(x["thumb"] is None for x in json.loads(rbody(m.export_full(0, ua)))["meals"]))
 # obnova do nového účtu
@@ -466,7 +420,7 @@ t("V-12 valid_day odmítne 0001-01-01 a 9999-12-31", code(m.valid_day, "0001-01-
 t("V-12 /api/days omezí rozsah", code(m.days, "2000-01-01", "2100-12-31", uv) == 400)
 
 
-# ---- phase 1, part B: AI gate, errors, deadline, quota, db_verify, 2FA without password, no sleeping handlers ----
+# ---- phase 1, part B: AI gate, errors, deadline, quota, db_verify, no sleeping handlers ----
 class E(Exception):
     def __init__(s, st=None, msg="err"): super().__init__(msg); s.status_code = st
 class APITimeoutError(Exception): pass
@@ -847,15 +801,6 @@ b9 = m.build([mk9(300), mk9(320), mk9(800)], [], False, None, 0, 3)
 t("V-09 spread se počítá jen z použitých modelů (odlehlý je vyřazen)", b9["spread"] is not None and b9["spread"] < 0.1 and len(b9["estimates"]) == 3 and len(b9["models"]) == 2, (b9["spread"], b9["estimates"], b9["models"]))
 m.db_verify = orig_dbv
 
-# V-14: 2FA can be turned off on an account without a password (Google) with a valid code
-rg = m.register(C(name="gina", password="Heslo-Gina-1234"), Req("203.0.113.81")); ug = m.current_user(Req(), rg["token"])
-secg = m.twofa_setup(Req(), ug)["secret"]; curg = int(time.time() // 30)
-m.twofa_enable(m.TotpIn(code=m.totp_at(secg, curg), password="Heslo-Gina-1234"), Req(), ug, rg["token"])
-cg = sqlite3.connect("data.db"); cg.execute("update users set pw_set=0 where id=?", (ug,)); cg.commit(); cg.close()
-t("V-14 bez hesla: špatný kód nevypne 2FA", code(m.twofa_disable, m.TotpIn(code="000000"), Req(), ug) == 400)
-t("V-14 bez hesla: platný kód 2FA vypne", code(m.twofa_disable, m.TotpIn(code=m.totp_at(secg, curg + 1)), Req(), ug) == 200 and sqlite3.connect("data.db").execute("select totp_on from users where id=?", (ug,)).fetchone()[0] == 0)
-t("V-14 s heslem dál platí heslo i kód", code(m.twofa_disable, m.TotpIn(code="000000", password="x"), Req(), ua) in (200, 400))
-
 # V-17: no sleeping handlers, the global gate limit cannot lock out a new device
 t("V-17 v main.py není time.sleep(1)", "time.sleep(1)" not in open(m.__file__, encoding="utf-8").read())
 m.FAILS["gate|*"] = [time.time()] * 200
@@ -1006,18 +951,6 @@ t("V-54 opakovaný import je idempotentní (obě jsou duplicity, nic nepřibude)
 bk54c = {"app": "sousto", "format": m.BACKUP_FORMAT, "meals": [dict(twin), dict(twin), dict(twin)]}
 r54c = m.import_full(bk54c, Req(), ud)
 t("V-54 záloha se třemi, v databázi dvě: přidá se jedno", r54c["meals"] == 1 and r54c["duplicates"] == 2, r54c)
-
-# V-55: a recovery code cannot be used twice, even from a stale row
-rg2 = m.register(C(name="audit-rec", password="Heslo-Rec2-1234"), Req("203.0.113.98")); ur2 = m.current_user(Req(), rg2["token"])
-sec2 = m.twofa_setup(Req(), ur2)["secret"]
-codes2 = m.twofa_enable(m.TotpIn(code=m.totp_at(sec2, int(time.time() // 30)), password="Heslo-Rec2-1234"), Req(), ur2, rg2["token"])["codes"]
-with m.db() as cx:
-    stale = cx.execute("SELECT * FROM users WHERE id = ?", (ur2,)).fetchone()
-    first = m.verify_second(cx, stale, codes2[0])
-    second = m.verify_second(cx, stale, codes2[0])   # the same stale row, as a parallel request would have read it
-    other = m.verify_second(cx, cx.execute("SELECT * FROM users WHERE id = ?", (ur2,)).fetchone(), codes2[1])
-t("V-55 záložní kód projde jednou, druhé použití ze stejného stavu ne", first is True and second is False, (first, second))
-t("V-55 jiný záložní kód dál platí", other is True)
 
 # V-61: search and barcode throttled per user
 orig_off, orig_usda_s = m.search_off, m.search_usda

@@ -9,7 +9,7 @@ const total={day};N.forEach(k=>total[k]=meals.reduce((a,m)=>a+m[k],0));
 const R={"/api/version":{v:__VERSION__,gate:false,google:"",px:900},
 "/api/settings":{kcal:2000,protein:125,sugar:50,fat:67,water:2000,carbs:250,fiber:30,satfat:20,salt:5,glass:250,profile:null,recommended:null,custom:{},plate:null,calib:false,second:"always"},
 "/api/water":{ml:0},"/api/days":{days:{[day]:total}},"/api/providers":{items:[],shared:false},"/api/corrections/shift":{n:0,factor:null,on:false},
-"/api/backup/status":{last:null,count:0},"/api/2fa":{on:false,recovery:0},"/api/account":{name:"ukazka",has_password:true,google:{configured:false,linked:false,email:null}}};
+"/api/backup/status":{last:null,count:0},"/api/account":{name:"ukazka",has_password:true,google:{configured:false,linked:false,email:null}}};
 const real=window.fetch.bind(window),H={"Content-Type":"application/json"},out=(o,status=200)=>new Response(JSON.stringify(o),{status,headers:H});
 window.fetch=async(u,o={})=>{const url=new URL(String(u),"https://x/"),k=url.pathname;
 if(!String(u).startsWith("/"))return real(u,o);if(!k.startsWith("/api/"))return real("lite"+k,o);

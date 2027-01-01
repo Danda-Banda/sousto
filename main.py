@@ -14,7 +14,6 @@ import secrets
 import socket
 import sqlite3
 import statistics
-import struct
 import unicodedata
 import subprocess
 import sys
@@ -534,37 +533,20 @@ def sess_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def ua_label(request) -> str:
-    """Krátký popis zařízení z hlavičky User-Agent (prohlížeč a systém), jen pro seznam zařízení."""
-    try:
-        ua = request.headers.get("user-agent", "") or ""
-    except Exception:
-        ua = ""
-    osn = next((n for p, n in ((r"iPhone", "iPhone"), (r"iPad", "iPad"), (r"Android", "Android"), (r"Windows", "Windows"),
-                               (r"Mac OS X|Macintosh", "macOS"), (r"CrOS", "ChromeOS"), (r"Linux", "Linux")) if re.search(p, ua)), "")
-    br = next((n for p, n in ((r"Edg/", "Edge"), (r"OPR/|Opera", "Opera"), (r"Firefox/|FxiOS", "Firefox"),
-                              (r"Chrome/|CriOS", "Chrome"), (r"Safari/", "Safari")) if re.search(p, ua)), "")
-    return " · ".join(x for x in (br, osn) if x) or "Neznámé zařízení"
-
-
-def new_session(c, uid: int, request=None) -> str:
+def new_session(c, uid: int) -> str:
     """Do databáze se ukládá jen otisk tokenu; únik data.db tedy neprozradí přihlášení."""
     token = secrets.token_urlsafe(32)
     c.execute("DELETE FROM sessions WHERE created < ?", (time.time() - 90 * 86400,))
     c.execute("DELETE FROM sessions WHERE user_id = ? AND token NOT IN "
               "(SELECT token FROM sessions WHERE user_id = ? ORDER BY created DESC LIMIT 8)", (uid, uid))   # po vložení nové je jich nejvýše 9
-    now = time.time()
-    c.execute("INSERT INTO sessions (token, user_id, created, label, last_seen) VALUES (?,?,?,?,?)",
-              (sess_hash(token), uid, now, ua_label(request) if request is not None else "Neznámé zařízení", now))
+    c.execute("INSERT INTO sessions (token, user_id, created) VALUES (?,?,?)", (sess_hash(token), uid, time.time()))
     return token
 
 
 def current_user(request: Request, x_token: str = Header(default="")) -> int:
     require_gate(request)
     with db() as c:
-        r = c.execute("SELECT user_id, created, last_seen FROM sessions WHERE token = ?", (sess_hash(x_token),)).fetchone()
-        if r and time.time() - (r["last_seen"] or r["created"]) > 300:
-            c.execute("UPDATE sessions SET last_seen = ? WHERE token = ?", (time.time(), sess_hash(x_token)))   # zapisuje se nejvýše jednou za 5 minut
+        r = c.execute("SELECT user_id, created FROM sessions WHERE token = ?", (sess_hash(x_token),)).fetchone()
     if not r or time.time() - r["created"] > 90 * 86400:
         raise HTTPException(401, "Přihlas se")
     return r["user_id"]
@@ -591,7 +573,7 @@ def register(cr: Cred, request: Request):
         if c.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 1:
             c.execute("UPDATE entries SET user_id = ? WHERE user_id IS NULL", (uid,))
         audit("register_ok", request, "name=" + json.dumps(name))
-        return {"token": new_session(c, uid, request), "name": name}
+        return {"token": new_session(c, uid), "name": name}
 
 
 @app.post("/api/auth/login", dependencies=[Depends(require_gate)])
@@ -612,19 +594,10 @@ def login(cr: Cred, request: Request):
                 note_fail(k)
             audit("login_fail", request, "name=" + json.dumps(nm))
             raise HTTPException(400, "Špatné jméno nebo heslo.")
-        if False and u["totp_on"]:  # 2FA odebráno ve verzi 46
-            if not cr.code.strip():
-                audit("login_need_2fa", request, "name=" + json.dumps(nm))
-                return {"need_2fa": True}
-            if not verify_second(c, u, cr.code):
-                for k, _ in keys:
-                    note_fail(k)
-                audit("login_2fa_fail", request, "name=" + json.dumps(nm))
-                raise HTTPException(400, "Kód nesedí. Zkus nový kód z aplikace nebo záložní kód.")
         if (u["iters"] or LEGACY_ITERS) != PBKDF2_ITERS:
             c.execute("UPDATE users SET pw = ?, iters = ? WHERE id = ?", (hash_pw(cr.password, u["salt"]), PBKDF2_ITERS, u["id"]))
         audit("login_ok", request, "name=" + json.dumps(nm))
-        return {"token": new_session(c, u["id"], request), "name": u["name"]}
+        return {"token": new_session(c, u["id"]), "name": u["name"]}
 
 
 @app.post("/api/auth/logout")
@@ -650,95 +623,6 @@ def backup_status(uid: int = Depends(current_user)):
     return {"last": last, "count": n}
 
 
-@app.get("/api/sessions")
-def sessions_list(uid: int = Depends(current_user), x_token: str = Header(default="")):
-    """Zařízení, kde je účet přihlášený. Id je jen začátek otisku tokenu, k přihlášení nestačí."""
-    me = sess_hash(x_token)
-    with db() as c:
-        rows = c.execute("SELECT token, created, label, last_seen FROM sessions WHERE user_id = ? ORDER BY COALESCE(last_seen, created) DESC", (uid,)).fetchall()
-    return {"sessions": [{"id": r["token"][:12], "label": r["label"] or "Neznámé zařízení", "created": r["created"],
-                          "last_seen": r["last_seen"] or r["created"], "current": r["token"] == me} for r in rows]}
-
-
-@app.delete("/api/sessions/{sid}")
-def session_revoke(sid: str, request: Request, uid: int = Depends(current_user), x_token: str = Header(default="")):
-    if not re.fullmatch(r"[0-9a-f]{12}", sid):
-        raise HTTPException(404, "Zařízení nenalezeno.")
-    with db() as c:
-        n = c.execute("DELETE FROM sessions WHERE user_id = ? AND substr(token, 1, 12) = ?", (uid, sid)).rowcount
-    if not n:
-        raise HTTPException(404, "Zařízení nenalezeno.")
-    audit("session_revoke", request, "uid=" + str(uid))
-    return {"ok": True}
-
-
-@app.post("/api/sessions/revoke_others")
-def sessions_revoke_others(request: Request, uid: int = Depends(current_user), x_token: str = Header(default="")):
-    with db() as c:
-        n = c.execute("DELETE FROM sessions WHERE user_id = ? AND token <> ?", (uid, sess_hash(x_token))).rowcount
-    audit("session_revoke_others", request, "uid=" + str(uid) + " n=" + str(n))
-    return {"revoked": n}
-
-
-# ---------- dvoufázové ověření (TOTP, RFC 6238; jen standardní knihovna) ----------
-REC_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
-
-
-def totp_at(secret_b32, step):
-    mac = hmac.new(base64.b32decode(secret_b32), struct.pack(">Q", step), "sha1").digest()
-    o = mac[-1] & 15
-    return "%06d" % ((struct.unpack(">I", mac[o:o + 4])[0] & 0x7FFFFFFF) % 1_000_000)
-
-
-def totp_check(secret_b32, code, last_step):
-    """Vrátí číslo 30s kroku, ve kterém kód platí (±1 krok), jinak None. Krok musí být novější než poslední použitý."""
-    code = re.sub(r"\s", "", code or "")
-    if not re.fullmatch(r"\d{6}", code):
-        return None
-    now = int(time.time() // 30)
-    for st in (now, now - 1, now + 1):
-        if st > last_step and hmac.compare_digest(totp_at(secret_b32, st), code):
-            return st
-    return None
-
-
-def rec_hash(code):
-    return hashlib.sha256(re.sub(r"[^a-z0-9]", "", (code or "").lower()).encode()).hexdigest()
-
-
-def new_recovery():
-    codes = ["".join(secrets.choice(REC_ALPHABET) for _ in range(4)) + "-" + "".join(secrets.choice(REC_ALPHABET) for _ in range(4)) for _ in range(8)]
-    return codes, [rec_hash(x) for x in codes]
-
-
-def verify_second(c, u, code):
-    """Platí kód z aplikace nebo záložní kód? Použitý kód se zneplatní (nejde použít podruhé)."""
-    code = (code or "").strip()
-    secret = decrypt(u["totp_secret"] or "")
-    if not secret:
-        return False
-    st = totp_check(secret, code, u["totp_last"] or 0)
-    if st:
-        cur = c.execute("UPDATE users SET totp_last = ? WHERE id = ? AND COALESCE(totp_last, 0) < ?", (st, u["id"], st))
-        return cur.rowcount == 1
-    if len(re.sub(r"[^a-z0-9]", "", code.lower())) == 8:
-        orig = u["totp_rec"] or "[]"
-        rec = json.loads(orig)
-        h = rec_hash(code)
-        if h in rec:
-            rec.remove(h)
-            # podmíněný zápis: platí jen když se seznam mezitím nezměnil, takže stejný kód neprojde dvakrát ani při souběhu
-            cur = c.execute("UPDATE users SET totp_rec = ? WHERE id = ? AND COALESCE(totp_rec, '[]') = ?", (json.dumps(rec), u["id"], orig))
-            return cur.rowcount == 1
-    return False
-
-
-class TotpIn(BaseModel):
-    code: str = ""
-    password: str = ""
-    credential: str = ""  # čerstvé přihlášení přes Google (účet bez hesla)
-
-
 def _user_row(c, uid):
     return c.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
 
@@ -754,73 +638,6 @@ def reauth_ok(u, password="", credential=""):
     except HTTPException:
         return False
     return info["sub"] == u["google_sub"]
-
-
-@app.get("/api/2fa")
-def twofa_status(uid: int = Depends(current_user)):
-    with db() as c:
-        u = _user_row(c, uid)
-    on = bool(u["totp_on"])
-    return {"on": on, "recovery": len(json.loads(u["totp_rec"] or "[]")) if on else 0}
-
-
-@app.post("/api/2fa/setup")
-def twofa_setup(request: Request, uid: int = Depends(current_user)):
-    with db() as c:
-        u = _user_row(c, uid)
-        if u["totp_on"]:
-            raise HTTPException(409, "Dvoufázové ověření už je zapnuté.")
-        secret = base64.b32encode(secrets.token_bytes(20)).decode()
-        c.execute("UPDATE users SET totp_secret = ?, totp_last = 0 WHERE id = ?", (FERNET.encrypt(secret.encode()).decode(), uid))
-    uri = ("otpauth://totp/Sousto:" + urllib.parse.quote(u["name"]) + "?secret=" + secret
-           + "&issuer=Sousto&algorithm=SHA1&digits=6&period=30")
-    return {"secret": secret, "uri": uri}
-
-
-@app.post("/api/2fa/enable")
-def twofa_enable(t: TotpIn, request: Request, uid: int = Depends(current_user), x_token: str = Header(default="")):
-    key = "2fa|" + str(uid)
-    check_rate(key, 8)
-    with db() as c:
-        u = _user_row(c, uid)
-        if u["totp_on"]:
-            raise HTTPException(409, "Dvoufázové ověření už je zapnuté.")
-        if not reauth_ok(u, t.password, t.credential):
-            note_fail(key)
-            audit("2fa_enable_reauth_fail", request, "uid=" + str(uid))
-            raise HTTPException(400, "Potvrď to heslem." if u["pw_set"] != 0 else "Potvrď to přihlášením přes Google.")
-        secret = decrypt(u["totp_secret"] or "")
-        if not secret:
-            raise HTTPException(400, "Nejdřív začni nastavení znovu.")
-        st = totp_check(secret, t.code, 0)
-        if not st:
-            note_fail(key)
-            audit("2fa_enable_fail", request, "uid=" + str(uid))
-            raise HTTPException(400, "Kód nesedí. Zkontroluj čas v telefonu a zkus nový kód.")
-        codes, hashes = new_recovery()
-        c.execute("UPDATE users SET totp_on = 1, totp_last = ?, totp_rec = ? WHERE id = ?", (st, json.dumps(hashes), uid))
-        c.execute("DELETE FROM sessions WHERE user_id = ? AND token <> ?", (uid, sess_hash(x_token)))
-    audit("2fa_on", request, "uid=" + str(uid))
-    return {"codes": codes}
-
-
-@app.post("/api/2fa/disable")
-def twofa_disable(t: TotpIn, request: Request, uid: int = Depends(current_user)):
-    key = "2fa|" + str(uid)
-    check_rate(key, 8)
-    with db() as c:
-        u = _user_row(c, uid)
-        if not u["totp_on"]:
-            return {"ok": True}
-        # účet vytvořený přes Google nemá heslo (pw_set = 0): stačí platný kód
-        pw_ok = u["pw_set"] == 0 or (len(t.password) <= 1000 and secrets.compare_digest(hash_pw(t.password, u["salt"], u["iters"] or LEGACY_ITERS), u["pw"]))
-        if not (pw_ok and verify_second(c, u, t.code)):
-            note_fail(key)
-            audit("2fa_disable_fail", request, "uid=" + str(uid))
-            raise HTTPException(400, "Heslo nebo kód nesedí.")
-        c.execute("UPDATE users SET totp_on = 0, totp_secret = NULL, totp_rec = NULL, totp_last = 0 WHERE id = ?", (uid,))
-    audit("2fa_off", request, "uid=" + str(uid))
-    return {"ok": True}
 
 
 # ---------- přihlášení přes Google (Google Identity Services; ID token se ověřuje tady, bez cizí knihovny) ----------
@@ -979,7 +796,7 @@ def google_login(g: GoogleIn, request: Request):
                 c.execute("UPDATE entries SET user_id = ? WHERE user_id IS NULL", (uid,))
             created = True
         audit("google_login_ok", request, "name=" + json.dumps(name) + (" new" if created else ""))
-        return {"token": new_session(c, uid, request), "name": name, "created": created}
+        return {"token": new_session(c, uid), "name": name, "created": created}
 
 
 @app.post("/api/auth/google/link")
@@ -1062,8 +879,6 @@ def change_password(t: PwChange, request: Request, uid: int = Depends(current_us
                 raise HTTPException(400, "Účet zatím nemá heslo. Potvrď změnu přes Google.")
             if not (len(t.old) <= 1000 and secrets.compare_digest(hash_pw(t.old, u["salt"], u["iters"] or LEGACY_ITERS), u["pw"])):
                 fail("Současné heslo nesedí.")
-            if False and u["totp_on"] and not verify_second(c, u, t.code):  # 2FA odebráno
-                fail("Kód z aplikace nesedí.")
             if t.old == t.new:
                 raise HTTPException(400, "Nové heslo musí být jiné než současné.")
         salt = secrets.token_hex(16)

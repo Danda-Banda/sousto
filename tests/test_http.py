@@ -276,17 +276,9 @@ t("provider: Bob ho nevidí", "api.example.com" not in cb.get("/api/providers", 
 r = c.post("/api/providers", json={"name": "X", "base_url": "https://127.0.0.1/v1", "api_key": "k", "model": "m"}, headers=ha)
 t("provider: loopback odmítnut (SSRF)", r.status_code == 400, r.text)
 
-# ---- v22: signed-in devices over real HTTP ----
-cd1 = client(); hd1 = register(cd1, "dev-http")
-cd2 = client(); r = cd2.post("/api/auth/login", json={"name": "dev-http", "password": "Heslo-Test-1234"}, headers={"user-agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1"})
-hd2 = {"X-Token": r.json().get("token", "")}
-lst = cd1.get("/api/sessions", headers=hd1).json().get("sessions", [])
-t("zařízení HTTP: seznam má dvě zařízení, jedno je toto", r.status_code == 200 and len(lst) == 2 and sum(1 for x in lst if x["current"]) == 1, lst)
-other = next((x["id"] for x in lst if not x["current"]), "")
-t("zařízení HTTP: DELETE na cizí účet je 404", cb.delete("/api/sessions/" + other, headers=hb).status_code == 404)
-t("zařízení HTTP: DELETE odhlásí druhé zařízení", cd1.delete("/api/sessions/" + other, headers=hd1).status_code == 200 and cd2.get("/api/settings", headers=hd2).status_code == 401)
-t("zařízení HTTP: bez přihlášení je 401", client().get("/api/sessions").status_code == 401)
-t("zařízení HTTP: revoke_others vrací počet", cd1.post("/api/sessions/revoke_others", headers=hd1).json().get("revoked") == 0)
+# ---- 2FA a zařízení odebrány ----
+t("zařízení HTTP: /api/sessions už není", cb.get("/api/sessions", headers=hb).status_code == 404)
+t("2FA HTTP: /api/2fa už není", cb.get("/api/2fa", headers=hb).status_code == 404)
 
 # ---- audit sweep, batch 1 over real HTTP ----
 cs = client(); hs = register(cs, "batch1-user"); DAY = "2026-03-10"

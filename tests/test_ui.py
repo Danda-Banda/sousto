@@ -60,7 +60,7 @@ async def hang():
 async def release():
     for ev in HANG: ev.set()
     HANG.clear(); await asyncio.sleep(0.2)
-PRODDEL = []; PRODPUTS = []; WPOST = []; SETPUTS = []; JOBQ = {"j2": [], "j3": []}; DELAY = {}; POSTS = []; POST_DELAY = [0.0]; ANALYZE = ["ok"]; ZX_REQ = []; UPLOADS = []; RECENT_SIZES = []; PUTS = []; TF_SECRET = [""]; TF_ENABLE = []; SEARCH_DELAY = {}; SESS = []; SESS_CALLS = []; RC_PUTS = []; BK = [{"configured": True, "last": None, "count": 0}]; CORR = []; SAVE_FAIL = [False]; I18N_FAIL = [False]; GATE_RESP = [(200, {})]
+PRODDEL = []; PRODPUTS = []; WPOST = []; SETPUTS = []; JOBQ = {"j2": [], "j3": []}; DELAY = {}; POSTS = []; POST_DELAY = [0.0]; ANALYZE = ["ok"]; ZX_REQ = []; UPLOADS = []; RECENT_SIZES = []; PUTS = []; SEARCH_DELAY = {}; RC_PUTS = []; BK = [{"configured": True, "last": None, "count": 0}]; CORR = []; SAVE_FAIL = [False]; I18N_FAIL = [False]; GATE_RESP = [(200, {})]
 async def api(method, path, q, data):
     try:
         try: body = json.loads(data) if data else None
@@ -70,11 +70,6 @@ async def api(method, path, q, data):
         if path == "/api/backup/status": return 200, BK[0]
         if path == "/api/recipes" and method == "GET": return 200, m.list_recipes(UID)
         if path.startswith("/api/recipes/") and method == "PUT": RC_PUTS.append(body); return 200, m.update_recipe(int(path.rsplit("/", 1)[1]), m.RecipeIn(**body), UID)
-        if path == "/api/sessions" and method == "GET": return 200, {"sessions": list(SESS)}
-        if path.startswith("/api/sessions/") and method == "DELETE":
-            sid = path.rsplit("/", 1)[1]; SESS_CALLS.append(("del", sid)); SESS[:] = [x for x in SESS if x["id"] != sid]; return 200, {"ok": True}
-        if path == "/api/sessions/revoke_others" and method == "POST":
-            n = len([x for x in SESS if not x["current"]]); SESS_CALLS.append(("others", n)); SESS[:] = [x for x in SESS if x["current"]]; return 200, {"revoked": n}
         if path == "/api/version": return 200, m.version()
         if path == "/api/settings" and method == "PUT": SETPUTS.append(body); return 200, m.put_settings(body, UID)
         if path.startswith("/api/barcode/"):
@@ -121,9 +116,6 @@ async def api(method, path, q, data):
             if len(JOBQ["j3"]) < 4: return 200, {"done": False, "v": 0, "error": None, "result": None}
             return 200, {"done": True, "v": 1, "error": None, "result": {"items": [ITEM], "verifying": False, "verified": 0, "thumb": None, "health": 5, "note": "", "need_more": "", "pending": 0, "spread": 0.05, "configured": 1, "failed": [], "estimates": [130], "range": {"low": 100, "high": 170}}}
         if path == "/api/account": return 200, m.account(UID)
-        if path == "/api/2fa" and method == "GET": return 200, m.twofa_status(UID)
-        if path == "/api/2fa/setup": r = m.twofa_setup(Req(), UID); TF_SECRET[0] = r["secret"]; return 200, r
-        if path == "/api/2fa/enable": TF_ENABLE.append(body); return 200, m.twofa_enable(m.TotpIn(**body), Req(), UID, "t")
         if path == "/api/water" and method == "POST": WPOST.append(body); return 200, m.add_water(body, UID)
         if path == "/api/water": return 200, m.get_water(one("day"), UID)
         if path == "/api/favorites": return 200, m.favorites(UID)
@@ -863,30 +855,6 @@ async def main():
         t("v23 OpenRouter: model bez trénování je první a nápověda varuje před trénováním", orp["m"].split(",")[0].startswith("google/gemma") and "trénov" in orp["h"], orp)
         await ctx.close()
 
-        # v22: list of signed-in devices
-        now_ = time.time()
-        SESS[:] = [dict(id="aaaaaaaaaaaa", label="Chrome · Windows", created=now_ - 5000, last_seen=now_ - 60, current=True),
-                   dict(id="bbbbbbbbbbbb", label="Safari · iPhone", created=now_ - 90000, last_seen=now_ - 7200, current=False),
-                   dict(id="cccccccccccc", label="Firefox · Android", created=now_ - 99000, last_seen=now_ - 86400, current=False)]
-        SESS_CALLS.clear()
-        ctx, page, errs = await new_page(browser)
-        t("zařízení UI: v Profilu je řádek Přihlášená zařízení", await page.evaluate("!!document.querySelector('#dvBtn')"))
-        await page.evaluate("document.querySelector('#dvBtn').click()"); await page.wait_for_timeout(400)
-        rows = await page.evaluate("[...document.querySelectorAll('#dvList .dv')].map(r=>r.innerText)")
-        t("zařízení UI: vypíše tři zařízení, toto je označené", len(rows) == 3 and "Toto zařízení" in rows[0] and "Chrome" in rows[0] and "Safari" in rows[1], rows)
-        t("zařízení UI: u tohoto zařízení není tlačítko Odhlásit, u ostatních je", await page.evaluate("document.querySelectorAll('#dvList .dv')[0].querySelectorAll('button').length===0 && document.querySelectorAll('#dvList .dv')[1].querySelectorAll('button').length===1"))
-        await page.evaluate("document.querySelectorAll('#dvList .dv')[1].querySelector('button').click()"); await page.wait_for_timeout(500)
-        t("zařízení UI: odhlášení jednoho zařízení pošle DELETE a řádek zmizí", SESS_CALLS == [("del", "bbbbbbbbbbbb")] and await page.evaluate("document.querySelectorAll('#dvList .dv').length") == 2, SESS_CALLS)
-        await page.evaluate("document.querySelector('#dvOthers').click()"); await page.wait_for_timeout(300)
-        asked = await page.evaluate("!document.querySelector('#dlg').classList.contains('hidden')")
-        t("zařízení UI: Odhlásit ostatní se nejdřív zeptá", asked and len(SESS_CALLS) == 1)
-        if asked:
-            await page.click("#dOk"); await page.wait_for_timeout(500)
-            t("zařízení UI: po potvrzení zbyde jen toto zařízení", SESS_CALLS[-1] == ("others", 1) and await page.evaluate("document.querySelectorAll('#dvList .dv').length") == 1, SESS_CALLS)
-        await page.keyboard.press("Escape"); await page.wait_for_timeout(500)
-        t("zařízení UI: Escape panel zavře", await page.evaluate("document.querySelector('#dv').classList.contains('hidden')"))
-        await ctx.close()
-
         # minimum age 18: the questionnaire does not set goals for younger people
         ctx, page, errs = await new_page(browser)
         await page.evaluate("openSurvey()"); await page.wait_for_timeout(300)
@@ -1060,22 +1028,6 @@ async def main():
         async with page.expect_download() as dl:
             await page.evaluate("document.querySelector('#export').click()")
         t("dávka 1 export se uloží pod názvem ze serveru", (await dl.value).suggested_filename == "sousto-2026-12-15.csv")
-        await ctx.close()
-
-        # V-64: turning on 2FA asks for the password and sends it
-        ctx, page, errs = await new_page(browser)
-        await page.evaluate("accLoad()"); await page.wait_for_timeout(300)
-        await page.evaluate("document.querySelector('#tfBtn').click()"); await page.wait_for_timeout(400)
-        vis = lambda sel: page.evaluate("(()=>{const e=document.querySelector(%s);return !!e&&!e.closest('.hidden')&&e.offsetParent!==null})()" % json.dumps(sel))
-        t("V-64 při zapnutí 2FA je vidět pole Heslo a tlačítko Zapnout", await vis("#tfPwA") and await vis("#tfOn"))
-        t("V-64 pole pro potvrzení přes Google je skryté u účtu s heslem", not await vis("#tfGBtn"))
-        cd = lambda: m.totp_at(TF_SECRET[0], int(time.time() // 30))
-        await page.fill("#tfCode", cd()); await page.click("#tfOn"); await page.wait_for_timeout(300)
-        t("V-64 bez hesla se nic neodešle a zobrazí se výzva", not TF_ENABLE and (await page.inner_text("#tfErr")).strip() != "", await page.inner_text("#tfErr"))
-        await page.fill("#tfPwA", "spatne-heslo-1"); await page.click("#tfOn"); await page.wait_for_timeout(400)
-        t("V-64 špatné heslo: server odmítne, 2FA zůstane vypnuté", len(TF_ENABLE) == 1 and TF_ENABLE[0].get("password") == "spatne-heslo-1" and m.twofa_status(UID)["on"] is False and (await page.inner_text("#tfErr")).strip() != "", TF_ENABLE)
-        await page.fill("#tfPwA", "Heslo-UI-1234"); await page.fill("#tfCode", cd()); await page.click("#tfOn"); await page.wait_for_timeout(500)
-        t("V-64 správné heslo: 2FA se zapne a ukážou se záložní kódy", m.twofa_status(UID)["on"] is True and await vis("#tfCodes"), TF_ENABLE[-1:])
         await ctx.close()
 
         # overflow on a 320 px phone in every language: nothing may be wider than the screen (home, tabs, detail, dialog, language sheet)
