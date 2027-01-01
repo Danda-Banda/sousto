@@ -2536,6 +2536,22 @@ def export_full(photos: int = 1, uid: int = Depends(current_user)):
                     headers={"Content-Disposition": 'attachment; filename="sousto-backup-' + date.today().isoformat() + '.json"', "Cache-Control": "no-store"})
 
 
+PER100_MEAL = ("protein", "carbs", "sugar", "fat", "fiber", "satfat", "salt")
+
+
+def broken_meal(x):
+    """Jídlo ze zálohy s rozbitým číslem: kalorie musí být, ostatní hodnoty smí chybět, ale nesmí to být nesmysl (jinak by se uložila nula)."""
+    def num(v):
+        try:
+            return math.isfinite(float(v))
+        except (TypeError, ValueError, OverflowError):
+            return False
+    if not num(x.get("kcal")):
+        return True
+    items = [i for i in x["items"] if isinstance(i, dict)] if isinstance(x.get("items"), list) else []
+    return any(d.get(k) is not None and not num(d[k]) for d, keys in [(x, PER100_MEAL)] + [(i, ("grams", *PER100)) for i in items] for k in keys)
+
+
 @app.post("/api/import")
 def import_full(data: dict, request: Request, uid: int = Depends(current_user)):
     """Obnova ze zálohy. Nic nemaže: jídla se přidají (duplicity se přeskočí), voda jen za dny bez záznamu, recept se stejným
@@ -2566,7 +2582,7 @@ def import_full(data: dict, request: Request, uid: int = Depends(current_user)):
             have[sg] = have.get(sg, 0) + 1
         for x in meals:
             try:
-                if not isinstance(x, dict) or not isinstance(x.get("day"), str):
+                if not isinstance(x, dict) or not isinstance(x.get("day"), str) or broken_meal(x):
                     raise ValueError("meal")
                 th, ts = x.get("thumb"), x.get("ts")
                 d = clean_meal(MealIn(day=x["day"], name=str(x.get("name") or ""), kcal=to_float(x.get("kcal")), protein=to_float(x.get("protein")),

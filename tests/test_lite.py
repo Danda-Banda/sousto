@@ -118,6 +118,20 @@ async def main():
                 t(label + ": cíle a nastavení odpovídají", not diff and not errs, (diff, errs))
                 await ctx.close()
 
+            # a broken backup must not replace the diary with zero calories
+            for label, bad in (("slovo místo kalorií", meal("X", kcal="abc")), ("chybí kalorie", {"day": "2026-11-01", "name": "X"}),
+                               ("rozbitá surovina", meal("X", items=[{"name": "a", "grams": "abc"}])), ("nečitelný seznam surovin", meal("X", items="[{"))):
+                ctx, page, errs = await open_page(browser, {"meals": [meal("Moje", id=1)], "water": {}, "providers": []})
+                path = os.path.join(tmp, "bad.json")
+                with open(path, "w", encoding="utf-8") as f: json.dump({"meals": [meal("Dobré"), bad], "water": {}, "settings": {}}, f)
+                said = []
+                async def answer(d, said=said): said.append(d.message); await d.accept()
+                page.on("dialog", lambda d: asyncio.ensure_future(answer(d)))
+                await page.set_input_files("#li", path); await page.wait_for_timeout(1500)
+                names = [x["name"] for x in (await page.evaluate(STORED))["meals"]]
+                t("rozbitá záloha (%s): deník zůstane a aplikace to řekne" % label, names == ["Moje"] and said == ["Záloha je poškozená."], (names, said))
+                await ctx.close()
+
             # water already restored in the server shape is repaired on start
             ctx, page, errs = await open_page(browser, {"meals": [], "water": [{"day": "2026-11-01", "ml": 500}], "providers": []})
             r = (await page.evaluate(API, ["/api/water?day=2026-11-01", "GET", None]))["body"]

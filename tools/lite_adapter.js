@@ -12,6 +12,11 @@ function serverSettings(s={}){const o={};for(const k of["glass","plate","calib",
 const waterMap=w=>Array.isArray(w)?Object.fromEntries(w.filter(x=>x&&x.day).map(x=>[x.day,+x.ml||0])):w||{};   // server: [{day,ml}], Lite: {den: ml}
 let D=DEF;try{const old=JSON.parse(localStorage.getItem("lite")||"null"),now=JSON.parse(localStorage.getItem(KEY)||"null");D=Object.assign({},DEF,now||{});if(!now&&old){D.key=old.key||"";D.settings.kcal=old.goal||2000;D.meals=(old.meals||[]).map((m,i)=>({id:i+1,day:m.d,ts:"12:00",name:m.n,kcal:m.k,protein:m.b,carbs:m.s,sugar:0,fat:m.t,fiber:0,satfat:0,salt:0,thumb:null,health:null,fav:0,items:JSON.stringify([{name:m.n,grams:100,kcal_per_100g:m.k,protein_per_100g:m.b,carbs_per_100g:m.s,fat_per_100g:m.t}])}))}}catch(e){}
 const H=v=>v==null?v:Math.max(0,Math.min(10,+v||0));   // zdravost 0 až 10
+// jídlo ze zálohy s rozbitým číslem by se tiše načetlo jako nula kalorií
+const num=v=>(typeof v==="number"||typeof v==="string"&&v.trim()!=="")&&Number.isFinite(+v),opt=(o,k)=>o[k]==null||num(o[k]);
+function broken(m){if(!m||!num(m.kcal)||!["protein","carbs","sugar","fat","fiber","satfat","salt"].every(k=>opt(m,k)))return true;let it=m.items;
+if(typeof it==="string")try{it=JSON.parse(it||"[]")}catch(e){return true}
+return Array.isArray(it)&&it.some(i=>i&&!["grams","kcal_per_100g","protein_per_100g","carbs_per_100g","sugar_per_100g","fat_per_100g","fiber_per_100g","satfat_per_100g","salt_per_100g"].every(k=>opt(i,k)))}
 const ids=list=>{const seen=new Set();let n=list.reduce((a,m)=>Number.isInteger(m.id)&&m.id>a?m.id:a,0);for(const m of list){if(!Number.isInteger(m.id)||m.id<=0||seen.has(m.id))m.id=++n;seen.add(m.id);m.health=H(m.health)}return list};   // bez vlastního ID nejde jídlo upravit ani smazat
 D.meals=ids(D.meals||[]);D.water=waterMap(D.water);if(D.settings.profile||Object.keys(D.settings.custom||{}).length)goals(D.settings);
 const save=()=>localStorage.setItem(KEY,JSON.stringify(D));save();
@@ -69,6 +74,6 @@ const k=document.createElement("div");k.className="card";let h='<b>Záloha</b><d
 if((localStorage.getItem("lang")||navigator.language).slice(0,2)!=="cs")for(const[a,b]of[["Stáhnout zálohu","Download backup"],["<b>Záloha","<b>Backup"],["Obnovit ze zálohy","Restore backup"],["Stáhnout</","Download</"],["Vybrat","Choose"]])h=h.replace(a,b);
 k.innerHTML=h;ai.after(k);const sec=q("#pwBtn")?.closest(".card");if(sec)sec.style.display="none";
 k.querySelector("#lb").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify({meals:D.meals,water:D.water,settings:D.settings})]));a.download="sousto-lite-"+today()+".json";a.click()};
-k.querySelector("#li").onchange=async e=>{try{const j=JSON.parse(await e.target.files[0].text());if(!Array.isArray(j.meals))throw 0;if(confirm("Nahradit současná data zálohou?")){Object.assign(D,{meals:ids(j.meals.map(x=>meal(x,{id:x.id}))),water:waterMap(j.water),settings:Object.assign(D.settings,j.app==="sousto"?serverSettings(j.settings):j.settings)});save();location.reload()}}catch(x){alert("To není záloha ze Sousto Lite.")}};
+k.querySelector("#li").onchange=async e=>{try{const j=JSON.parse(await e.target.files[0].text());if(!Array.isArray(j.meals))throw 0;if(j.meals.some(broken)){alert("Záloha je poškozená.");return}if(confirm("Nahradit současná data zálohou?")){Object.assign(D,{meals:ids(j.meals.map(x=>meal(x,{id:x.id}))),water:waterMap(j.water),settings:Object.assign(D.settings,j.app==="sousto"?serverSettings(j.settings):j.settings)});save();location.reload()}}catch(x){alert("To není záloha ze Sousto Lite.")}};
 // serverové prvky skrýt podle id, ať to platí ve všech jazycích
 const css=document.createElement("style");css.textContent=".r:has(#sPlate),.r:has(#sCalib),#sCalibHint,[data-second],label:has(+[data-second]),[data-second]+p,#plOpen,#wkOpen,#bSrch,[data-v=rcp],#backup,#restore,#export,#bkNote,#bkNote+p,.card.pf,.r:has(#crBtn),#demoBtn{display:none!important}";document.head.append(css)})})();

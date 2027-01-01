@@ -376,6 +376,14 @@ t("import: SQL v názvu zůstane textem", cnt("select count(*) from entries wher
 t("import: cizí user_id/id se ignorují", cnt("select count(*) from entries where user_id=?", ua) == n_a and cnt("select count(*) from entries where user_id=? and name like 'x%'", ua) == 0)
 t("import: hodnoty se ořežou", cnt("select kcal from entries where user_id=? and name=?", uf, "ořez") <= 20000 and cnt("select protein from entries where user_id=? and name=?", uf, "ořez") == 0)
 sd = m.get_settings(uf); t("import: neplatný profil a cizí klíče cílů ignorovány", sd["profile"] is None and sd["custom"] == {"kcal": 8000}, sd)
+# a broken number must not be restored as zero / rozbité číslo se nesmí obnovit jako nula
+ubr = m.current_user(Req(), m.register(C(name="broken", password="Heslo-Broken-12"), Req("203.0.113.74"))["token"])
+bm = lambda name, **k: {"day": "2026-11-03", "ts": "10:00", "name": name, **k}
+r = m.import_full({"app": "sousto", "format": 1, "meals": [
+    bm("bez kalorií"), bm("slovo", kcal="abc"), bm("null", kcal=None), bm("nan", kcal="NaN"), bm("objekt", kcal={}),
+    bm("bílkoviny", kcal=100, protein="x"), bm("gramy", kcal=100, items=[{"name": "a", "grams": "abc", "kcal_per_100g": 100}]),
+    bm("číslo jako text", kcal="120"), bm("bez cukru", kcal=90, sugar=None), bm("nula", kcal=0)]}, Req(), ubr)
+t("import: rozbité kalorie nebo živiny se počítají jako neplatné, ne jako nula", r["meals"] == 3 and r["invalid"] == 7, r)
 # omezení četnosti
 ue = m.current_user(Req(), m.register(C(name="erin", password="Heslo-Erin-123"), Req("203.0.113.72"))["token"])
 res = [code(m.import_full, {"app": "sousto", "format": 1}, Req(), ue) for _ in range(12)]
