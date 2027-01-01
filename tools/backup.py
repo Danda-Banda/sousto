@@ -50,7 +50,11 @@ def env_secret(envfile):
 
 
 def find_secret(folder):
-    """Klíč, který by aplikace použila při obnově do složky `folder`: SECRET_KEY v .env, jinak soubor .secret_key."""
+    """Klíč, který by aplikace použila při obnově do složky `folder`: SECRET_KEY z prostředí (má přednost jako v aplikaci),
+    jinak z .env, jinak soubor .secret_key."""
+    e = os.getenv("SECRET_KEY", "").strip()
+    if e and e != env_secret(folder / ".env"):
+        return e, "the environment / z prostředí"
     s = env_secret(folder / ".env")
     if s:
         return s, ".env"
@@ -89,7 +93,7 @@ def verify_key(folder):
     if not row:
         return True, "nothing encrypted to verify / není co dešifrovat"
     if not secret:
-        return False, "KEY MISSING: the data has encrypted values but no key was found (.secret_key or SECRET_KEY in .env) / klíč chybí"
+        return False, "KEY MISSING: the data has encrypted values but no key was found (.secret_key, or SECRET_KEY in .env or in the environment) / klíč chybí"
     try:
         from cryptography.fernet import Fernet, InvalidToken
     except ImportError:

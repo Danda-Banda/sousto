@@ -19,7 +19,7 @@ def t(name, cond, extra=""):
     if cond: ok += 1
     else: fail += 1; print("FAIL", name, extra)
 
-def project(path, secret_env=None):
+def project(path, secret_env=None, env_only=None):
     """New project folder with the app, an initialised database and one encrypted AI key."""
     os.makedirs(path); os.makedirs(os.path.join(path, "tools"))
     shutil.copy(os.path.join(ROOT, "main.py"), path)
@@ -31,7 +31,7 @@ def project(path, secret_env=None):
             "with m.db() as c:\n"
             "    uid = c.execute(\"INSERT INTO users (name, pw, salt) VALUES ('u', 'x', 'y')\").lastrowid\n"
             "    c.execute(\"INSERT INTO providers (user_id, name, base_url, api_key, model) VALUES (?,?,?,?,?)\", (uid, 'P', 'https://x.invalid/v1', m.FERNET.encrypt(b'SECRET-KEY-ABC').decode(), 'm'))\n")
-    r = run([sys.executable, "-c", code], path)
+    r = run([sys.executable, "-c", code], path, {"SECRET_KEY": env_only} if env_only else None)
     assert r.returncode == 0, r.stderr
 
 def run(cmd, cwd, env_extra=None, drop=("SECRET_KEY",), input_text=None):
@@ -69,6 +69,24 @@ try:
         dest = os.path.join(base, "restored"); restore(bk, dest)
         plain, err = decrypt_in(dest)
         t("obnova (%s): AI klíč se v obnovené instanci dešifruje" % label, plain == "SECRET-KEY-ABC", (plain, err))
+
+    # SECRET_KEY only in the environment (Docker, service settings): the backup works and says that the key is not in it
+    base = os.path.join(TMP, "envonly"); proj = os.path.join(base, "proj"); os.makedirs(base); key = "only-env-" + "z" * 40
+    project(proj, env_only=key)
+    bkp = [sys.executable, os.path.join(proj, "tools", "backup.py"), os.path.join(base, "bk")]
+    r = run(bkp, proj, {"SECRET_KEY": key})
+    made = [d for d in os.listdir(os.path.join(base, "bk")) if re.fullmatch(r"sousto-\d{4}-\d{2}-\d{2}", d)]
+    t("klíč jen v prostředí: záloha se udělá", r.returncode == 0 and len(made) == 1, (r.returncode, r.stdout, r.stderr[-200:]))
+    t("klíč jen v prostředí: varuje, že klíč v záloze není", "WARNING" in r.stdout, r.stdout)
+    if made:
+        bk = os.path.join(base, "bk", made[0])
+        t("klíč jen v prostředí: klíč se do zálohy nezapíše", not any(key in open(os.path.join(bk, f), "rb").read().decode("latin-1") for f in os.listdir(bk)))
+        v = run(bkp[:2] + ["--verify", bk], proj)
+        t("klíč jen v prostředí: --verify bez klíče hlásí, že chybí", v.returncode == 3 and "KEY MISSING" in v.stdout, (v.returncode, v.stdout))
+        v = run(bkp[:2] + ["--verify", bk], proj, {"SECRET_KEY": key})
+        t("klíč jen v prostředí: --verify s klíčem projde", v.returncode == 0, (v.returncode, v.stdout))
+    r = run(bkp, proj, {"SECRET_KEY": "jiny-" + "q" * 40})
+    t("klíč jen v prostředí: špatný klíč se pozná", r.returncode == 3 and "KEY MISMATCH" in r.stdout, (r.returncode, r.stdout))
 
     # missing key: exit 3, old backups stay
     base = os.path.join(TMP, "c"); proj = os.path.join(base, "proj"); os.makedirs(base); project(proj)
