@@ -1,4 +1,4 @@
-"""Postaví Sousto Lite z rozhraní hlavní aplikace (static/) a tools/lite_adapter.js."""
+"""Postaví Sousto Lite a ukázku (docs/demo.html) z rozhraní hlavní aplikace (static/)."""
 import re, shutil
 from pathlib import Path
 R = Path(__file__).resolve().parent.parent
@@ -16,3 +16,13 @@ for f in S.iterdir():
 m = L / "manifest.webmanifest"
 if m.exists():
     m.write_text(m.read_text(encoding="utf-8").replace('"/', '"./'), encoding="utf-8")
+
+# ukázka na webu (docs/demo.html): stejné rozhraní, vymyšlená data z tools/demo_adapter.js; obrázky a překlady si bere z lite/
+d = (S / "index.html").read_text(encoding="utf-8")
+version = re.search(r"Verze (\d+)", d)[1]
+d = re.sub(r'(href|src)="/(?!/)', r'\1="lite/', d)
+d = d.replace('manifest.webmanifest', 'manifest.json').replace('"/zxing.min.js"', '"lite/zxing.min.js"')
+d = d.replace('if("serviceWorker" in navigator)', 'if(false)')   # ukázka nesmí instalovat service worker
+fake = (R / "tools/demo_adapter.js").read_text(encoding="utf-8").replace("__VERSION__", version)
+i = d.index("<script")
+(R / "docs/demo.html").write_text(d[:i] + "<script>\n" + fake + "</script>\n" + d[i:], encoding="utf-8")

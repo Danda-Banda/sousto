@@ -3,7 +3,7 @@ import markdown, re
 from pathlib import Path
 R = Path(__file__).resolve().parent.parent
 D = R / "docs"
-GH = "https://github.com/YOUR-USER/sousto"
+GH = "https://github.com/Danda-Banda/sousto"
 T = {"en": dict(pages=["Home", "Screenshots", "Features", "Privacy", "Quick start", "Documentation", "Pricing"], lite="Sousto Lite", demo="Demo", price="Pricing", sub="Choose the plan that suits you. Take your time.",
                 plans=[("Starter", "$0", "Everything."), ("Pro", "$0", "Everything, but you say it in a serious voice."), ("Enterprise", "$0", "Everything, plus a coffee you make yourself.")], btn="Get it on GitHub"),
      "cs": dict(pages=["Úvod", "Snímky", "Co umí", "Soukromí", "Rychlý start", "Dokumentace", "Ceník"], lite="Sousto Lite", demo="Ukázka", price="Ceník", sub="Vyber si tarif, který ti sedí. Nespěchej.",
