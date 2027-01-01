@@ -613,12 +613,14 @@ $("#bCam").onclick=()=>{show("#addMenu",false);$("#fileCam").click()};
 $("#bGal").onclick=()=>{show("#addMenu",false);$("#fileGal").click()};
 const QDB={open(){return new Promise((ok,no)=>{const r=indexedDB.open("sousto-q",1);r.onupgradeneeded=()=>r.result.createObjectStore("photos",{keyPath:"id",autoIncrement:true});r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})},
  async run(mode,fn){const db=await this.open();return new Promise((ok,no)=>{const tx=db.transaction("photos",mode),st=tx.objectStore("photos"),rq=fn(st);tx.oncomplete=()=>{db.close();ok(rq&&rq.result)};tx.onerror=()=>no(tx.error)})},
- add(file){return this.run("readwrite",s=>s.add({file,ts:Date.now()}))},all(){return this.run("readonly",s=>s.getAll())},del(id){return this.run("readwrite",s=>s.delete(id))},clear(){return this.run("readwrite",s=>s.clear())}};
+ add(file){return this.run("readwrite",s=>s.add({file,ts:Date.now()}))},all(){return this.run("readonly",s=>s.getAll())},del(id){return this.run("readwrite",s=>s.delete(id))},put(q){return this.run("readwrite",s=>s.put(q))},clear(){return this.run("readwrite",s=>s.clear())}};
 async function queuePhoto(f){try{await QDB.add(f);toast("Fotka čeká na analýzu, až budeš online",{type:"ok"});paintQueue();return true}catch(e){toast("Fotku se nepodařilo uložit na později",{type:"err"});return false}}
 function czPhotos(n){return n===1?"fotka":(n%10>=2&&n%10<=4&&!(n%100>=12&&n%100<=14))?"fotky":"fotek"}
 async function paintQueue(){let n=0;try{n=(await QDB.all()).length}catch(e){}show("#qcard",n>0);if(!n)return;$("#qSub").innerHTML=`<span translate="no">${n}</span> <span>${czPhotos(n)}</span>`;show("#qBtn",navigator.onLine!==false)}
-$("#qBtn").onclick=async()=>{try{const all=await QDB.all();if(!all.length)return;const q=all[0];await QDB.del(q.id);paintQueue();takePhoto(q.file)}catch(e){}};
-function takePhoto(f){if(navigator.onLine===false)return queuePhoto(f);const d={id:null,ts:nowT(),photo:f,photoUrl:null,items:[],name:"",nameEdited:false,health:0,note:"",mult:1},sp=shrink(f);d.sp={f,p:sp};   // originál (až 12 Mpx) se nedekóduje kvůli náhledu, ukáže se už zmenšená fotka
+// fotka zůstane ve frontě, dokud se analýza nepovede; nezkoušené jdou první, ať jedna špatná neblokuje ostatní
+$("#qBtn").onclick=async()=>{try{const all=await QDB.all();if(!all.length)return;const q=all.sort((a,b)=>(a.tried||0)-(b.tried||0))[0];await QDB.put({...q,tried:Date.now()});takePhoto(q.file,q.id)}catch(e){}};
+function dropQueued(d){const id=d.qid;if(!id)return;d.qid=null;QDB.del(id).then(paintQueue).catch(()=>{})}
+function takePhoto(f,qid){if(navigator.onLine===false)return qid?null:queuePhoto(f);const d={qid,id:null,ts:nowT(),photo:f,photoUrl:null,items:[],name:"",nameEdited:false,health:0,note:"",mult:1},sp=shrink(f);d.sp={f,p:sp};   // originál (až 12 Mpx) se nedekóduje kvůli náhledu, ukáže se už zmenšená fotka
  openDet(d);runAI("");sp.then(sf=>{if(S.det!==d||d.photoUrl)return;d.photoUrl=URL.createObjectURL(sf);renderDet()})}
 ["#fileCam","#fileGal"].forEach(s=>$(s).onchange=e=>{const f=e.target.files[0];e.target.value="";if(!f)return;takePhoto(f)});
 function itemsOf(m){let it=[];try{it=JSON.parse(m.items||"[]")}catch(e){}
@@ -676,7 +678,7 @@ function closeDet(v0){const D=$("#detail");if(D.classList.contains("hidden")||SH
  $("#dBody").addEventListener("wheel",e=>{if(SH.y>SH.ey+2){e.preventDefault();if(e.deltaY>0)shTo(SH.ey,0)}},{passive:false});
  addEventListener("resize",()=>{if(!D.classList.contains("hidden")&&!SH.closing){const was=SH.y>SH.ey+2;shMeasure();shSet(was?SH.py:SH.ey);dragFx(SH.y)}})})();
 // ---------- doplňující fotky ----------
-function aiErr(m){const alt=["Popsat textem",()=>{closeDet();show("#txt",true)}],retry=["Zkusit znovu",()=>runAI("")],later=["Uložit na později",async()=>{const d=S.det;if(d&&d.photo&&await queuePhoto(d.photo))closeDet()}];m=String(m||"");
+function aiErr(m){const alt=["Popsat textem",()=>{closeDet();show("#txt",true)}],retry=["Zkusit znovu",()=>runAI("")],later=["Uložit na později",async()=>{const d=S.det;if(d&&d.photo&&(d.qid||await queuePhoto(d.photo)))closeDet()}];m=String(m||"");
  if(/Denní limit/.test(m))return{t:"Denní limit analýz je vyčerpán",b:"Zítra to zkus znovu, nebo přidej vlastní AI klíč v Profilu.",a:[["Otevřít Profil",()=>{closeDet();go(2)}],alt]};
  if(/^(net|offline)$|Server neodpovídá|Failed to fetch|NetworkError|Load failed/i.test(m))return{t:"Analýza se nespojila",b:"Zkontroluj připojení a zkus to znovu, nebo si fotku ulož na později.",a:[retry,later]};
  if(/Klíč AI poskytovatele|Model nebo adresa API|požadavek odmítl|Adresa AI poskytovatele/.test(m))return{t:"AI poskytovatel nefunguje",b:m.split(" [")[0],a:[["Otevřít Profil",()=>{closeDet();go(2)}],retry]};
@@ -709,7 +711,7 @@ async function poll(job,d){let since=0,v=-1;const end=Date.now()+240000;
   if(j.result&&j.v!==v){v=j.v;const r=j.result;
    if(r.items.length&&!d.dirty){Object.assign(d,{items:r.items,thumb:r.thumb||d.thumb,health:r.health||0,note:r.note||"",mult:1,nameEdited:d.nameEdited||!!d.recipe,needMore:r.need_more||""});d.ai=r.items.map(i=>({name:i.name,grams:i.grams}));{const k0=r.items.reduce((a,i)=>a+calc(i).k,0);d.rr=r.range&&k0>0?{lo:r.range.low/k0,hi:r.range.high/k0,sig:isig(r.items)}:null}$("#dPhoto").classList.remove("scan");renderDet()}
    const st=$("#dSt");st.innerHTML=j.done?"":'<span class="spin"></span>';st.insertAdjacentHTML("beforeend",modelStatus(r))}
-  if(j.done){$("#dPhoto").classList.remove("scan");d.busy=false;if(j.error)showErr(d,j.error,j.reset);else suggestCorr(d);if(!d.items.length&&d.photo&&!d.needMore&&!j.error)d.needMore="Na fotce jsem jídlo nepoznal. Zkus jiný úhel nebo vyfoť jednotlivé ingredience.";renderDet();return}
+  if(j.done){$("#dPhoto").classList.remove("scan");d.busy=false;if(j.error)showErr(d,j.error,j.reset);else{if(j.result&&j.result.items.length)dropQueued(d);suggestCorr(d)}if(!d.items.length&&d.photo&&!d.needMore&&!j.error)d.needMore="Na fotce jsem jídlo nepoznal. Zkus jiný úhel nebo vyfoť jednotlivé ingredience.";renderDet();return}
   if(!moved&&Date.now()-t0<800)await new Promise(r=>setTimeout(r,1200))}   // server drží dotaz sám; když odpoví hned beze změny (starší server, plno čekajících), počká klient
  d.busy=false;$("#dPhoto").classList.remove("scan");showErr(d,"net");renderDet()}
 const isig=items=>JSON.stringify(items.map(i=>[i.name,i.grams])),r10=x=>Math.round(x/10)*10;
@@ -751,6 +753,7 @@ try{await api(d.rid?"/api/recipes/"+d.rid:"/api/recipes",J(d.rid?"PUT":"POST",{n
 buzz(18);toast(d.rid?"Recept upraven":"Recept uložen",{type:"ok"});closeDet();show("#favs",true);raLoad("rcp");return}
  const body={day:S.day,ts:d.ts||null,name:$("#dName").value||"Jídlo",kcal:t.k,protein:t.p,carbs:t.c,sugar:t.s,fat:t.f,fiber:t.fi,satfat:t.sat,salt:t.sa,items:d.items.map(i=>({...i,grams:i.grams*d.mult})),thumb:d.thumb||null,health:d.health,fav:d.fav?1:0};if(d.id)delete body.day;else body.op=d.op||(d.op=rid());
  try{await api(d.id?"/api/meals/"+d.id:"/api/meals",J(d.id?"PUT":"POST",body))}catch(e){return}
+ dropQueued(d);
  if(!d.id&&d.ai){const out=[];body.items.forEach(i=>{const a=d.ai.find(x=>normK(x.name)===normK(i.name));if(a&&a.grams>0&&i.grams>0&&Math.abs(i.grams/a.grams-1)>=.08)out.push({name:i.name,ai:a.grams,user:i.grams})});
  if(out.length)api("/api/corrections",J("POST",{items:out})).then(loadCorr).catch(()=>{})}
  buzz(18);toast("Jídlo uloženo",{type:"ok"});closeDet();go(0);$("#v-home").scrollTop=0;S.flash=true;loadDay()}

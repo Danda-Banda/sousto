@@ -593,6 +593,7 @@ async def main():
         await page.evaluate("(()=>{delete navigator.onLine;return true})()")
         await page.evaluate("(async()=>{await paintQueue();return true})()")
         t("G online se u karty objeví tlačítko Analyzovat", not await page.evaluate("document.querySelector('#qBtn').classList.contains('hidden')"))
+        prev_an = ANALYZE[0]; ANALYZE[0] = "result"
         await page.evaluate("document.querySelector('#qBtn').click()"); await page.wait_for_timeout(1800)
         t("G Analyzovat otevře detail s uloženou fotkou, spustí analýzu a vyřadí ji z fronty", await page.evaluate("!!S.det && !!S.det.photo") and len(UPLOADS) == up_q + 1 and await page.evaluate("(async()=>(await QDB.all()).length)()") == 0, (len(UPLOADS) - up_q))
         t("G po vyprázdnění fronty karta zmizí", await page.evaluate("document.querySelector('#qcard').classList.contains('hidden')"))
@@ -602,6 +603,40 @@ async def main():
         await page.evaluate("(()=>{S.det=null;openDet({id:null,ts:nowT(),photo:window.__big,photoUrl:null,items:[],name:'',mult:1});aiErr('offline').a[1][1]();return true})()"); await page.wait_for_timeout(700)
         t("G Uložit na později uloží fotku z detailu do fronty a detail zavře", await page.evaluate("(async()=>(await QDB.all()).length)()") == 1)
         await page.evaluate("(async()=>{await QDB.clear();await paintQueue();return true})()")
+
+        # a queued photo stays until its analysis succeeds / fotka zůstane ve frontě, dokud se analýza nepovede
+        NQ = "(async()=>(await QDB.all()).length)()"
+        CLICK = "document.querySelector('#qBtn').click()"
+        async def fill(*names):
+            await page.evaluate("(async(n)=>{S.det=null;await QDB.clear();for(const x of n)await QDB.add(new File([window.__big],x,{type:'image/jpeg'}));await paintQueue();return true})", list(names))
+        async def leave():
+            await page.evaluate("closeDet()"); await page.wait_for_timeout(700)
+        await fill("a.jpg", "b.jpg"); ANALYZE[0] = "slowfail"
+        await page.evaluate(CLICK); await page.wait_for_timeout(200)
+        first = await page.evaluate("S.det.photo.name")
+        t("G během analýzy je fotka pořád ve frontě", await page.evaluate(NQ) == 2)
+        await page.wait_for_timeout(1800)
+        t("G po neúspěšné analýze fotka ve frontě zůstane", await page.evaluate(NQ) == 2 and await page.evaluate("!!S.det.err"))
+        ANALYZE[0] = "nokey"
+        await page.evaluate("aiErr('offline').a[1][1]()"); await page.wait_for_timeout(700)
+        t("G Uložit na později u fotky z fronty nevytvoří druhou kopii", await page.evaluate(NQ) == 2, await page.evaluate(NQ))
+        await leave(); ANALYZE[0] = "slowfail"
+        await page.evaluate(CLICK); await page.wait_for_timeout(200)
+        second = await page.evaluate("S.det.photo.name")
+        t("G neúspěšná fotka neblokuje další, na řadě je ta druhá", (first, second) == ("a.jpg", "b.jpg"), (first, second))
+        await leave(); await page.wait_for_timeout(1200)
+        t("G zavření detailu během analýzy fotku nesmaže", await page.evaluate(NQ) == 2)
+        ANALYZE[0] = "result"
+        await page.evaluate(CLICK); await page.wait_for_timeout(1800)
+        left = await page.evaluate("(async()=>(await QDB.all()).map(x=>x.file.name))()")
+        t("G po úspěšné analýze se smaže jen analyzovaná fotka", left == ["b.jpg"], left)
+        await leave(); await fill("c.jpg"); ANALYZE[0] = "slowfail"
+        await page.evaluate(CLICK); await page.wait_for_timeout(1800)
+        POSTS.clear()
+        await page.evaluate("(async()=>{S.det.items=[{name:'Ručně',grams:100,kcal_per_100g:100,protein_per_100g:1,carbs_per_100g:1,sugar_per_100g:0,fat_per_100g:1,fiber_per_100g:0,satfat_per_100g:0,salt_per_100g:0}];renderDet();await saveDet();return true})()"); await page.wait_for_timeout(900)
+        t("G po uložení jídla z fotky z fronty se fotka smaže", len(POSTS) == 1 and await page.evaluate(NQ) == 0, (len(POSTS), await page.evaluate(NQ)))
+        ANALYZE[0] = prev_an
+        await page.evaluate("(async()=>{S.det=null;await QDB.clear();await paintQueue();return true})()")
 
         # H: own product by barcode (when the product is not in Open Food Facts)
         orig_http_ui = m.http_get; m.http_get = lambda *a, **k: b'{"status":0}'
