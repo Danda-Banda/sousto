@@ -724,7 +724,7 @@ function tot(){const d=S.det,m=d.mult,t=d.items.reduce((a,i)=>{const c=calc(i);r
  if(d.recipe){const q=Math.max(1,d.portions);$("#dNote").textContent=`Na jednu porci z ${q}: ${R(t.k/q)} kcal, bílkoviny ${R(t.p/q)} g, sacharidy ${R(t.c/q)} g, tuky ${R(t.f/q)} g.`}
 const h=clampN(+d.health||0,0,10);$("#hsV").textContent=h?R(h)+"/10":"–";$("#hsB").style.width=h*10+"%";$("#hsB").style.background=h>=7?"var(--ok)":h>=4?"var(--carb)":"var(--danger)"}
 function renderDet(){const d=S.det,src=d.photoUrl||d.thumb;setPhoto(src);{const mi=$("#dMini");mi.classList.toggle("hidden",!src);if(src&&mi.getAttribute("src")!==src)mi.src=src}
- $("#dTime").textContent=d.ts||"--:--";$("#mVal").textContent=d.recipe?d.portions:d.mult;show("#dDel",!!d.id);show("#dFav",!d.recipe);show("#dTime",!d.recipe);show("#dFix",!!d.photo);$("#dNote").textContent=d.note;
+ $("#dTime").textContent=d.ts||"--:--";$("#mVal").textContent=d.recipe?d.portions:d.mult;show("#dDel",!!(d.id||d.qid));show("#dFav",!d.recipe);show("#dTime",!d.recipe);show("#dFix",!!d.photo);$("#dNote").textContent=d.note;
  $("#dFav").innerHTML=ic("star",24);$("#dFav").classList.toggle("on",!!d.fav);
  $("#dName").value=d.nameEdited?d.name:shortName(d.items);
  const box=$("#rows");box.innerHTML="";d.items.forEach((it,i)=>{const r=document.createElement("div");r.className="it";
@@ -745,7 +745,7 @@ $("#mPlus").onclick=()=>{const d=S.det;if(d.recipe)d.portions=Math.min(100,d.por
 $("#dName").oninput=e=>{S.det.name=e.target.value;S.det.nameEdited=true;S.det.dirty=true};
 async function askLeave(){const d=S.det;return !(d&&d.dirty)||await dlg({title:"Zahodit změny?",text:"Úpravy tohoto jídla se neuloží.",ok:"Zahodit",cancel:"Zůstat"})}
 $("#dBack").onclick=async()=>{if(await askLeave())closeDet()};
-$("#dDel").onclick=async()=>{if(!await dlg({title:"Smazat jídlo?",text:"Toto jídlo se odstraní z deníku.",ok:"Smazat"}))return;await api("/api/meals/"+S.det.id,{method:"DELETE"});buzz(12);toast("Jídlo smazáno",{type:"ok"});closeDet();loadDay()};
+$("#dDel").onclick=async()=>{const q=S.det.qid;if(q){if(!await dlg({title:"Smazat fotku?",text:"Fotka se odstraní z čekajících.",ok:"Smazat"}))return;await QDB.del(q);paintQueue();buzz(12);toast("Fotka smazána",{type:"ok"});closeDet();return}if(!await dlg({title:"Smazat jídlo?",text:"Toto jídlo se odstraní z deníku.",ok:"Smazat"}))return;await api("/api/meals/"+S.det.id,{method:"DELETE"});buzz(12);toast("Jídlo smazáno",{type:"ok"});closeDet();loadDay()};
 $("#dFix").onclick=async()=>{const h=await dlg({title:"Opravit výsledek",text:"Co má AI opravit? Například: porce je poloviční, nebo je to ryba, ne kuře.",input:true,ph:"Co opravit…",ok:"Opravit"});if(h)runAI(h)};
 async function saveDet(){const d=S.det,t=S.tot;if(!d.items.length){toast("Přidej aspoň jednu surovinu.",{type:"err"});return}
 if(d.recipe){const nm=$("#dName").value.trim();if(!nm){toast("Zadej název receptu.",{type:"err"});return}

@@ -635,6 +635,24 @@ async def main():
         POSTS.clear()
         await page.evaluate("(async()=>{S.det.items=[{name:'Ručně',grams:100,kcal_per_100g:100,protein_per_100g:1,carbs_per_100g:1,sugar_per_100g:0,fat_per_100g:1,fiber_per_100g:0,satfat_per_100g:0,salt_per_100g:0}];renderDet();await saveDet();return true})()"); await page.wait_for_timeout(900)
         t("G po uložení jídla z fotky z fronty se fotka smaže", len(POSTS) == 1 and await page.evaluate(NQ) == 0, (len(POSTS), await page.evaluate(NQ)))
+        # the trash button throws a queued photo away / koš zahodí fotku z fronty
+        await leave(); await fill("d.jpg", "e.jpg"); ANALYZE[0] = "slowfail"
+        HID = "document.querySelector('#dDel').classList.contains('hidden')"
+        await page.evaluate(CLICK); await page.wait_for_timeout(1800)
+        t("G u fotky z fronty je v detailu koš", not await page.evaluate(HID))
+        if not await page.evaluate(HID):
+            await page.evaluate("document.querySelector('#dDel').click()"); await page.wait_for_timeout(300)
+            dl = await page.evaluate("document.querySelector('#dlg').innerText")
+            t("G koš se nejdřív zeptá a mluví o fotce, ne o jídle", "photo" in dl.lower() and "meal" not in dl.lower(), dl)
+            await page.evaluate("document.querySelector('#dNo').click()"); await page.wait_for_timeout(300)
+            t("G po zrušení fotka zůstane", await page.evaluate(NQ) == 2 and await page.evaluate("!!S.det"))
+            await page.evaluate("document.querySelector('#dDel').click()"); await page.wait_for_timeout(300)
+            await page.evaluate("document.querySelector('#dOk').click()"); await page.wait_for_timeout(900)
+            left = await page.evaluate("(async()=>(await QDB.all()).map(x=>x.file.name))()")
+            t("G po potvrzení zmizí jen tahle fotka a detail se zavře", left == ["e.jpg"] and await page.evaluate("document.querySelector('#detail').classList.contains('hidden')"), left)
+        await page.evaluate("(()=>{openDet({id:null,ts:nowT(),photo:window.__big,photoUrl:null,items:[],name:'',mult:1});return true})()"); await page.wait_for_timeout(300)
+        t("G u obyčejné nové fotky koš není", await page.evaluate(HID))
+        await leave()
         ANALYZE[0] = prev_an
         await page.evaluate("(async()=>{S.det=null;await QDB.clear();await paintQueue();return true})()")
 
