@@ -147,7 +147,8 @@ async def main():
             t("další vlastní cíl nesmaže první a drží se v mezích", r["kcal"] == 1800 and r["protein"] == 500, r)
             r = (await put({"kcal": None}))["body"]
             t("smazaný vlastní cíl se vrátí na výchozí", r["kcal"] == 2000 and r["protein"] == 500, r)
-            await page.evaluate(API, ["/api/profile", "PUT", {"sex": "f", "age": 34, "height": 170, "weight": 65, "activity": 1.55, "goal": "maintain"}])
+            r = (await page.evaluate(API, ["/api/profile", "PUT", {"sex": "f", "age": 34, "height": 170, "weight": 65, "activity": 1.55, "goal": "maintain"}]))["body"]
+            t("nové vyplnění dotazníku nechá vlastní cíle (jako server)", r["custom"] == {"protein": 500} and r["protein"] == 500 and r["kcal"] != 2000 and r["recommended"]["protein"] != 500, r)
             await page.reload(); await page.wait_for_timeout(1200)
             await page.evaluate("go(2)"); await page.wait_for_timeout(500)
             await page.evaluate("saveCustom('carbs','300')"); await page.wait_for_timeout(500)

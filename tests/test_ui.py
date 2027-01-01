@@ -261,6 +261,13 @@ async def main():
         st2 = await page.evaluate("({dis:document.querySelector('#dDone').disabled,st:document.querySelector('#dSt').textContent})")
         print("   info V-23 po chybě textové analýzy:", st2)
         t("V-23 po chybě textové analýzy se zobrazí chyba a Uložit není zablokované", st2["st"] != "" and not st2["dis"], st2)
+        prev_an = ANALYZE[0]; ANALYZE[0] = "slowfail"
+        await page.evaluate("closeDet()"); await page.wait_for_timeout(700)
+        await page.evaluate("document.querySelector('#tx').value='polévka';document.querySelector('#txGo').click()"); await page.wait_for_timeout(200)
+        await page.evaluate(det("Jiné jídlo")); await page.wait_for_timeout(1500)
+        other = await page.evaluate("document.querySelector('#dSt').textContent")
+        t("V-23 pozdní chyba textové analýzy se neukáže u jiného jídla", other == "", other)
+        ANALYZE[0] = prev_an
         ANALYZE[0] = "ok"
 
         # V-65: the error card belongs to one analysis, it must not stay on the next detail

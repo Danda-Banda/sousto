@@ -62,8 +62,9 @@ if(p==="/api/analyze"||p==="/api/analyze_label"){const im=await b64(o.body.get("
 if(p==="/api/analyze_text")return start(()=>ask({text:"Popis jídla: "+body.text},body.lang||"cs"));
 if(p.startsWith("/api/job/"))return out(await JOBS[p.slice(9)]||{v:1,done:true,error:"Úloha nenalezena"});
 if(p==="/api/profile"){const age=+body.age,h=+body.height,w=+body.weight,a=+body.activity;if(!(age>=18&&age<=100&&h>=120&&h<=230&&w>=30&&w<=250&&a))return out({detail:"Věk 18 až 100 let, výška 120 až 230 cm, váha 30 až 250 kg."},400);
-const male=body.sex!=="f",g=body.goal,rec=targets(body);
-Object.assign(D.settings,rec,{profile:{sex:male?"m":"f",age,height:h,weight:w,activity:a,goal:g},recommended:rec,custom:{}});save();return out(D.settings)}
+const male=body.sex!=="f",g=body.goal;
+D.settings.profile={sex:male?"m":"f",age,height:h,weight:w,activity:a,goal:g};goals(D.settings);save();   // vlastní cíle zůstávají, jako na serveru
+return out(D.settings)}
 if(m=p.match(/^\/api\/barcode\/(\d{6,14})$/)){const r=await real("https://world.openfoodfacts.org/api/v2/product/"+m[1]+".json?fields=product_name,brands,nutriments,serving_quantity"),x=r.ok?(await r.json()).product:null,n=x?.nutriments;if(!x||n?.["energy-kcal_100g"]==null)return out({detail:"Produkt nebyl nalezen, zapiš ho ručně."},404);const v=k=>+n[k+"_100g"]||0;return out({item:{name:x.product_name||"Produkt",brand:x.brands||"",grams:+x.serving_quantity||100,kcal_per_100g:v("energy-kcal"),protein_per_100g:v("proteins"),carbs_per_100g:v("carbohydrates"),sugar_per_100g:v("sugars"),fat_per_100g:v("fat"),fiber_per_100g:v("fiber"),satfat_per_100g:v("saturated-fat"),salt_per_100g:v("salt")},thumb:null})}
 if(M==="GET")return out(p==="/api/corrections/shift"?{n:0,factor:null,on:false}:{items:[]});
 return out({detail:"Tahle funkce je jen v serverové verzi."},404)};

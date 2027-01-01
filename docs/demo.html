@@ -803,7 +803,7 @@ $("#txGo").onclick=()=>{const t=$("#tx").value.trim();if(t.length<3)return;const
 if(RC.on&&!rn){toast("Zadej název receptu.",{type:"err"});$("#rcName").focus();return}
 const rc=RC.on?{recipe:true,portions:RC.p,name:rn,nameEdited:true}:{};show("#txt",false);$("#tx").value="";txReset();
  openDet({id:null,ts:nowT(),photo:null,thumb:null,items:[],name:"",nameEdited:false,health:0,note:"",mult:1,...rc});$("#dSt").innerHTML='<span class="spin"></span>Analyzuji popis…';$("#dDone").disabled=true;
- const d=S.det;d.dirty=false;api("/api/analyze_text",J("POST",{text:t,lang:LANG})).then(({job})=>poll(job,d)).catch(()=>{$("#dSt").textContent="Analýza selhala";renderDet()})};
+ const d=S.det;d.dirty=false;api("/api/analyze_text",J("POST",{text:t,lang:LANG})).then(({job})=>poll(job,d)).catch(()=>{if(S.det!==d)return;$("#dSt").textContent="Analýza selhala";renderDet()})};
 $("#bLab").onclick=()=>{show("#addMenu",false);$("#fileLab").click()};
 $("#fileLab").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;toast("Čtu etiketu…");
  try{const fd=new FormData();fd.append("photo",await shrink(f));fd.append("lang",LANG);const r=await api("/api/analyze_label",{method:"POST",body:fd});openFood(r.item,r.thumb,"Z etikety")}catch(e){}};
