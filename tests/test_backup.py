@@ -169,6 +169,21 @@ try:
     t("server: hlášení zálohy je čitelné i s češtinou", first[0] and "OK:" in first[1] and "uživatelů" in first[1], (first, r.stderr[-300:]))
     t("server: kopie z dneška přežije selhané přejmenování", has_db and has_old and "selhala" in second[1], (second, has_db, has_old, r.stderr[-300:]))
 
+    # the second copy (often a cloud folder) gets only SECRET_KEY from .env, not the password or API keys
+    base = os.path.join(TMP, "envcopy"); proj = os.path.join(base, "proj"); os.makedirs(base); key = "env-key-" + "w" * 40
+    project(proj, key)
+    with open(os.path.join(proj, ".env"), "a", encoding="utf-8") as f: f.write("PROVIDER1_API_KEY=sk-tajny-klic-123\n")
+    copy = os.path.join(base, "kopie")
+    r = run([sys.executable, "-c", "import main as m\nm.BACKUP_COPY_DIR = %r\nprint(m.auto_backup_once()[0])" % copy], proj, {"PYTHONIOENCODING": "utf-8"})
+    name = (os.listdir(copy) or [""])[0] if os.path.isdir(copy) else ""
+    read = lambda *p: open(os.path.join(*p), encoding="utf-8").read() if os.path.isfile(os.path.join(*p)) else ""
+    slim, local = read(copy, name, ".env"), read(proj, "backups", name, ".env")
+    t("druhá kopie: z .env jen SECRET_KEY, heslo ani API klíč v ní nejsou", ("SECRET_KEY=" + key) in slim and "testpass" not in slim and "sk-tajny" not in slim, (slim, r.stderr[-200:]))
+    t("místní záloha má .env celý", "testpass-123456" in local and "sk-tajny-klic-123" in local)
+    t("druhá kopie: obnovený server se bez nového hesla nespustí", "SITE_PASSWORD=change-me" in slim, slim)
+    v = run([sys.executable, os.path.join(proj, "tools", "backup.py"), "--verify", os.path.join(copy, name)], proj)
+    t("druhá kopie: --verify projde, AI klíč jde dešifrovat", v.returncode == 0, v.stdout + v.stderr)
+
     # nothing to back up
     base = os.path.join(TMP, "e"); os.makedirs(os.path.join(base, "proj", "tools")); shutil.copy(os.path.join(ROOT, "tools", "backup.py"), os.path.join(base, "proj", "tools"))
     r = run([sys.executable, os.path.join(base, "proj", "tools", "backup.py")], os.path.join(base, "proj"))

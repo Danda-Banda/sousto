@@ -1962,6 +1962,17 @@ def _prune_backups(folder, keep=14):
         shutil.rmtree(p, ignore_errors=True)
 
 
+def slim_env(folder):
+    """.env pro druhou kopii zálohy (bývá v cloudu): jen SECRET_KEY, bez hesla k webu a API klíčů."""
+    try:
+        lines = (folder / ".env").read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return None
+    return "\n".join(["# Zkráceno: nastav znovu SITE_PASSWORD a ostatní hodnoty podle .env.example.",
+                      "# Shortened: set SITE_PASSWORD and the other values again, see .env.example.",
+                      "SITE_PASSWORD=change-me"] + [x for x in lines if x.strip().startswith("SECRET_KEY=")]) + "\n"
+
+
 def auto_backup_once():
     """Spustí tools/backup.py (stejná logika jako ruční záloha) a volitelně zkopíruje výsledek do BACKUP_COPY_DIR. Vrací (ok, text), nikdy nevyhodí výjimku."""
     try:
@@ -1981,7 +1992,11 @@ def auto_backup_once():
             dst.mkdir(parents=True, exist_ok=True)
             tmp = dst / (name + ".tmp")
             shutil.rmtree(tmp, ignore_errors=True)
-            shutil.copytree(DATA_DIR / "backups" / name, tmp)
+            src = DATA_DIR / "backups" / name
+            shutil.copytree(src, tmp, ignore=shutil.ignore_patterns(".env"))   # celý .env se do druhé složky ani na chvíli nedostane
+            env_copy = slim_env(src)
+            if env_copy is not None:
+                (tmp / ".env").write_text(env_copy, encoding="utf-8")
             aside = dst / (name + ".old")   # dnešní kopie se maže až po úspěšném přejmenování nové
             if (dst / name).exists():
                 shutil.rmtree(aside, ignore_errors=True)
