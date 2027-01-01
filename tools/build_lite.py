@@ -23,6 +23,9 @@ version = re.search(r"Verze (\d+)", d)[1]
 d = re.sub(r'(href|src)="/(?!/)', r'\1="lite/', d)
 d = d.replace('manifest.webmanifest', 'manifest.json').replace('"/zxing.min.js"', '"lite/zxing.min.js"')
 d = d.replace('if("serviceWorker" in navigator)', 'if(false)')   # ukázka nesmí instalovat service worker
+ask = "if(!d.items.length&&!d.shared)needProviders()"   # ukázka nezačíná oknem „AI klíč chybí“
+assert d.count(ask) == 1, "start dialog not found in static/index.html"
+d = d.replace(ask, "")
 fake = (R / "tools/demo_adapter.js").read_text(encoding="utf-8").replace("__VERSION__", version)
 i = d.index("<script")
 (R / "docs/demo.html").write_text(d[:i] + "<script>\n" + fake + "</script>\n" + d[i:], encoding="utf-8")

@@ -62,6 +62,7 @@ async def browser_part(async_playwright):
             await page.goto("http://web.test/demo.html?lang=" + lang); await page.wait_for_timeout(1500)
             txt = await page.evaluate("document.body.innerText")
             t(lang + ": ukázka má dnešní jídla a přeložené popisky", all(w in txt for w in words), txt[:300])
+            t(lang + ": ukázka nezačíná oknem o AI klíči", await page.evaluate("document.querySelector('#dlg').classList.contains('hidden')"))
             r = await page.evaluate("(async()=>{const r=await fetch('/api/meals',{method:'POST',body:'{}'});return[r.status,(await r.json()).detail]})()")
             t(lang + ": ukázka nic neukládá", r[0] == 400 and "ukázka" in r[1], r)
             t(lang + ": ukázka nemá chyby stránky", not errs, errs)

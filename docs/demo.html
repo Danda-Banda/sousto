@@ -968,7 +968,7 @@ $("#kwGo").onclick=async()=>{const key=$("#kwKey").value.trim(),e=$("#kwErr"),g=
   else{show("#kw",false);paintDemo();toast("Klíč funguje",{type:"ok"})}}catch(err){e.textContent=err.message}
  b.disabled=false;b.textContent=tr("Otestovat a uložit")};
 async function needProviders(){if(S.asked)return;S.asked=true;const ok=await dlg({title:"AI klíč chybí",text:"Nemáš nastavený žádný AI klíč. Bez něj aplikace nepozná jídlo z fotky. Přidej ho v Nastavení.",ok:"Přidat klíč",cancel:"Později"});S.asked=false;if(ok){closeDet();$("#kwKey").value="";$("#kwErr").textContent="";show("#kw",true)}}
-async function checkProv(){try{const d=await api("/api/providers");S.provs=d.items;S.shared=d.shared;paintDemo();if(!d.items.length&&!d.shared)needProviders()}catch(e){}}
+async function checkProv(){try{const d=await api("/api/providers");S.provs=d.items;S.shared=d.shared;paintDemo();}catch(e){}}
 const PRE=[{n:"Google Gemini",u:"https://generativelanguage.googleapis.com/v1beta/openai/",m:"gemini-3.5-flash-lite,gemini-3.1-flash-lite",t:60,h:"Klíč získáš zdarma na aistudio.google.com/api-keys"},
  {n:"OpenRouter",u:"https://openrouter.ai/api/v1",m:"google/gemma-4-26b-a4b-it:free,nvidia/nemotron-3.5-super-vl:free",t:60,h:"Klíč získáš na openrouter.ai/keys. Free modely se často mění a některé mohou tvoje fotky použít k trénování."},
  {n:"GitHub Models",u:"https://models.github.ai/inference",m:"openai/gpt-4.1-mini,openai/gpt-4o",t:35,h:"Klíč je GitHub token s oprávněním Models: Read."},
