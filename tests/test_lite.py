@@ -132,6 +132,20 @@ async def main():
                 t("rozbitá záloha (%s): deník zůstane a aplikace to řekne" % label, names == ["Moje"] and said == ["Záloha je poškozená."], (names, said))
                 await ctx.close()
 
+            # a successful analysis shows the result and no error card (photo and text)
+            prov = {"meals": [], "water": {}, "providers": [{"id": 1, "name": "Google Gemini", "base_url": "https://generativelanguage.googleapis.com/v1beta/openai", "api_key": "k", "model": "m", "timeout": 35}]}
+            from PIL import Image
+            jpg = os.path.join(tmp, "jidlo.jpg"); Image.new("RGB", (80, 60), (200, 120, 40)).save(jpg, "JPEG")
+            STATE = "({err:!document.querySelector('#dErr').classList.contains('hidden'),head:document.querySelector('#dErrT').textContent,st:document.querySelector('#dSt').textContent,n:S.det.items.length})"
+            for label in ("fotka", "text"):
+                ctx, page, errs = await open_page(browser, prov)
+                if label == "fotka": await page.set_input_files("#fileGal", jpg)
+                else: await page.evaluate("document.querySelector('#tx').value='rýže';document.querySelector('#txGo').click()")
+                await page.wait_for_timeout(2000)
+                st = await page.evaluate(STATE)
+                t("povedená analýza (%s): výsledek bez chybové karty" % label, st["n"] == 1 and not st["err"] and "Odhad AI" in st["st"] and not errs, (st, errs))
+                await ctx.close()
+
             # water already restored in the server shape is repaired on start
             ctx, page, errs = await open_page(browser, {"meals": [], "water": [{"day": "2026-11-01", "ml": 500}], "providers": []})
             r = (await page.evaluate(API, ["/api/water?day=2026-11-01", "GET", None]))["body"]
