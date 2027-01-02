@@ -43,7 +43,7 @@ async function ask(part,lang){const prompt='Odhadni jídlo. Vrať jen JSON {"ite
 const start=(run)=>{const id="j"+Date.now();JOBS[id]=run().then(r=>({v:1,done:true,result:r,error:null}),e=>({v:1,done:true,result:null,error:e.message}));return out({job:id})};
 window.fetch=async(u,o={})=>{const url=new URL(String(u),"https://x/"),p=url.pathname,q=url.searchParams,M=o.method||"GET",body=typeof o.body==="string"?JSON.parse(o.body):o.body;
 if(!String(u).startsWith("/"))return real(u,o);if(!p.startsWith("/api/"))return real(p.slice(1),o);let m;
-if(p==="/api/version")return out({v:56,gate:false,google:"",px:900});
+if(p==="/api/version")return out({v:57,gate:false,google:"",px:900});
 if(p==="/api/account")return out({name:"Lite",has_password:false,google:{configured:false,linked:false,email:null}});
 if(p==="/api/providers"){if(M==="POST"){const old=D.providers.find(x=>x.id===body.id)||(!body.id&&!body.base_url&&D.providers.find(isG));const x=old||{id:Date.now(),name:"Google Gemini",base_url:G+"openai",api_key:"",model:"",timeout:35};for(const k of["name","base_url","model","timeout"])if(body[k])x[k]=body[k];if(body.api_key)x.api_key=body.api_key;if(!old)D.providers.push(x);save();return out({id:x.id,ok:true})}
 return out({items:D.providers.map(x=>({id:x.id,name:x.name,base_url:x.base_url,model:x.model||"automaticky",timeout:x.timeout,enabled:1,hint:x.api_key?"…"+x.api_key.slice(-4):"bez klíče"})),shared:false})}

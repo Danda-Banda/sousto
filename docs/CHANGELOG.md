@@ -1,5 +1,16 @@
 # Changelog
 
+## v57 (2 Jan 2027)
+
+- Meal detail: nutrients are shown as separate compact tiles.
+- Offline queue: a photo stays until its analysis succeeds, and it can be deleted from its detail.
+- Lite: same error headings and buttons as the server version; restores water and goals from a server backup; own daily goals work and survive the questionnaire.
+- A failed new analysis or a late text analysis error no longer shows up on the wrong result or meal.
+- Backups: work when `SECRET_KEY` is only in the environment; the second copy (`BACKUP_COPY_DIR`) gets only `SECRET_KEY` from `.env`; broken numbers are no longer restored as zero; a failed rename keeps the previous copy.
+- The full backup includes the plate size, calibration and second provider settings.
+- Removed the unused two-factor sign-in and signed-in devices code.
+- The demo is generated from the app; website links point to the repository.
+
 ## v56 (29 Dec 2026)
 
 - Lite: several AI providers (Google or custom OpenAI-compatible) using the app's provider sheet. CLAUDE.md added for Claude Code.

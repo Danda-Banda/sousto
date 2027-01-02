@@ -38,6 +38,11 @@ version = re.search(r"Verze (\d+)", read("static", "index.html"))[1]
 demo = read("docs", "demo.html")
 t("ukázka má verzi aplikace", re.findall(r"Verze (\d+)", demo) == [version] and re.search(r'"?v"?: ?%s\b' % version, demo), re.findall(r"Verze \d+", demo))
 
+for lang in ("en", "sk", "de", "pl"):   # the version line is translated as a whole text
+    t("překlad %s zná řádek s verzí" % lang, '"Verze %s":' % version in read("static", "i18n", lang + ".json"))
+t("README ukazuje verzi aplikace", "Version %s " % version in read("README.md"))
+t("changelog má záznam o verzi", "## v%s (" % version in read("docs", "CHANGELOG.md"))
+
 # links / odkazy
 pages = glob.glob(os.path.join(DOCS, "*.html")) + glob.glob(os.path.join(DOCS, "cs", "*.html")) + glob.glob(os.path.join(ROOT, "tools", "site", "*.html")) + [os.path.join(ROOT, "tools", "build_site.py")]
 bad = [os.path.relpath(p, ROOT) for p in pages if "YOUR-USER" in open(p, encoding="utf-8").read()]

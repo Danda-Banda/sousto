@@ -6,6 +6,8 @@
 
 **Take a photo of your meal, check the estimate, save it.**
 
+Version 57 · [Changelog](docs/CHANGELOG.md)
+
 <img src="docs/img/home-en.webp" width="230" alt="Home screen"> &nbsp; <img src="docs/img/add-en.webp" width="230" alt="Add a meal">
 
 </div>
